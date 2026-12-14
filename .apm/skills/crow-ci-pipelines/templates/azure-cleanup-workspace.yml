@@ -1,0 +1,95 @@
+steps:
+- task: PowerShell@2
+  displayName: Clean job workspace
+  condition: always()
+  env:
+    CLEANUP_WORKSPACE: $(Pipeline.Workspace)
+    CLEANUP_BUILD_DIRECTORY: $(Agent.BuildDirectory)
+    CLEANUP_WORK_FOLDER: $(Agent.WorkFolder)
+    CLEANUP_AGENT_HOME: $(Agent.HomeDirectory)
+    CLEANUP_AGENT_TEMP: $(Agent.TempDirectory)
+  inputs:
+    targetType: inline
+    script: |
+      $ErrorActionPreference = 'Stop'
+
+      function Write-CleanupWarning([string] $message) {
+          $message = $message -replace '[\r\n]', ' '
+          Write-Host "##vso[task.logissue type=warning]Workspace cleanup: $message"
+      }
+
+      function Get-SafePath([string] $value) {
+          if ([string]::IsNullOrWhiteSpace($value) -or $value -match '\$\(' -or
+              -not [System.IO.Path]::IsPathRooted($value) -or $value -match '[*?]') {
+              throw 'A required agent path is missing or invalid.'
+          }
+          return [System.IO.Path]::GetFullPath($value).TrimEnd('\')
+      }
+
+      function Remove-WorkspaceEntry($entry) {
+          try {
+              if (($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+                  Write-CleanupWarning "Skipped a reparse point: $($entry.FullName)"
+                  return
+              }
+              if ($entry.Name -ieq '.git') {
+                  return
+              }
+              if ($entry.PSIsContainer) {
+                  foreach ($child in @(Get-ChildItem -LiteralPath $entry.FullName -Force)) {
+                      Remove-WorkspaceEntry $child
+                  }
+                  if (@(Get-ChildItem -LiteralPath $entry.FullName -Force).Count -ne 0) {
+                      return
+                  }
+              }
+              Remove-Item -LiteralPath $entry.FullName -Force
+          } catch {
+              Write-CleanupWarning "Could not clean $($entry.FullName): $($_.Exception.Message)"
+          }
+      }
+
+      try {
+          if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) {
+              throw 'This template requires a Windows agent.'
+          }
+          $workspace = Get-SafePath $env:CLEANUP_WORKSPACE
+          $buildDirectory = Get-SafePath $env:CLEANUP_BUILD_DIRECTORY
+          $workFolder = Get-SafePath $env:CLEANUP_WORK_FOLDER
+          $agentHome = Get-SafePath $env:CLEANUP_AGENT_HOME
+          $agentTemp = Get-SafePath $env:CLEANUP_AGENT_TEMP
+          $comparison = [System.StringComparison]::OrdinalIgnoreCase
+          $root = [System.IO.Path]::GetPathRoot($workspace)
+          if ($root -notmatch '^[A-Za-z]:\\$' -or
+              (New-Object System.IO.DriveInfo($root)).DriveType -ne [System.IO.DriveType]::Fixed) {
+              throw 'The workspace must be on a local fixed drive.'
+          }
+          if (-not $workspace.Equals($buildDirectory, $comparison) -or
+              -not [System.IO.Path]::GetDirectoryName($workspace).Equals($workFolder, $comparison) -or
+              [System.IO.Path]::GetFileName($workspace) -notmatch '^\d+$') {
+              throw 'The workspace does not match the current agent build directory.'
+          }
+          foreach ($protected in @($agentHome, $agentTemp)) {
+              if ($protected.Equals($workspace, $comparison) -or
+                  $protected.StartsWith($workspace + '\', $comparison)) {
+                  throw 'An agent directory is inside the workspace.'
+              }
+          }
+          $directory = Get-Item -LiteralPath $workspace -Force
+          if (-not $directory.PSIsContainer) {
+              throw 'The workspace is not a directory.'
+          }
+          $ancestor = $directory
+          while ($null -ne $ancestor) {
+              if (($ancestor.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+                  throw 'The workspace or one of its parent directories is a reparse point.'
+              }
+              $ancestor = $ancestor.Parent
+          }
+          Write-Host "Cleaning job workspace: $workspace"
+          foreach ($entry in @(Get-ChildItem -LiteralPath $workspace -Force)) {
+              Remove-WorkspaceEntry $entry
+          }
+      } catch {
+          Write-CleanupWarning $_.Exception.Message
+      }
