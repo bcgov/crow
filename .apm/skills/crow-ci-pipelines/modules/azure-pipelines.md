@@ -85,11 +85,13 @@ Use when the [CI router](../SKILL.md) selects Azure. Apply the
    as a mapping aid, not proof of equivalence: service-connection permissions,
    secret access, fork isolation, provider-side checks, and actual execution
    still require separate source, owner, or provider verification.
-7. For self-hosted Windows agents include the guarded
-   [cleanup template](../templates/azure-cleanup-workspace.yml) by default
-   only when all later post-job inputs are known and preserved, and unless
-   the user opts out. It frees workspace disk space using PowerShell rather
-   than a separate cleanup extension. Prefer PowerShell 7 for Windows agents
+7. For self-hosted Windows agents, consider the guarded
+   [cleanup template](../templates/azure-cleanup-workspace.yml) unless the
+   user opts out. Leave it disabled or omit it from operational jobs until
+   validation on the target or a representative agent confirms compatibility
+   with all later post-job handlers and credential cleanup. It frees workspace
+   disk space using PowerShell rather than a separate cleanup extension. Prefer
+   PowerShell 7 for Windows agents
    when its installation and maintenance are verified; set the template's
    `usePowerShell7` parameter to `true`. Otherwise it defaults to Windows
    PowerShell 5.1 for compatibility; disclose the fallback and confirm it is
@@ -116,8 +118,18 @@ Use when the [CI router](../SKILL.md) selects Azure. Apply the
    the pipeline or guarantee which executable PATH selects. Recheck task
    compatibility, runtime support, PATH and cleanup tests after upgrades;
    do not switch task majors or runtimes without target verification.
-   The local fixtures exercise the script in each shell, not Azure's task
-   runtime selection; verify that separately on the target agent.
+   The local fixtures exercise the script in each shell and simulate Git
+   credential removal; they do not execute Azure checkout or its post-job
+   handler. Only with explicit authorization, validate on a disposable,
+   nonproduction workspace on the target agent or a representative agent
+   with the same OS, agent, task, runtime, checkout and post-job configuration.
+   Confirm runtime selection, checkout credential cleanup without exposing
+   tokens, all later post-job inputs and outputs, cache saves where applicable,
+   cancellation, warnings and job results. Do not treat skipped or failed
+   checks as a pass. Record the tested configuration and limitations; repeat
+   relevant checks after changes to the agent, tasks or checkout configuration.
+   If authorization or validation is unavailable, report the template as
+   unverified and leave it disabled in operational jobs.
    Copy it into the target repository or configure an authorized template
    repository: Azure resolves templates at compile time. Add a reference as
    the last normal step of each eligible job, after test and artifact

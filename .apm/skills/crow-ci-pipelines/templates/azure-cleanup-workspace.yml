@@ -1,5 +1,7 @@
 # This normal step runs before post-job handlers. Include only if its deletions
 # preserve every post-job input, including Cache@2 paths and file-based keys.
+# Validate checkout credentials and all post-job handlers on the target or a
+# representative agent before enabling this template in operational jobs.
 parameters:
 - name: usePowerShell7
   type: boolean
