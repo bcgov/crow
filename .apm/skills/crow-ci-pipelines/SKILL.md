@@ -66,8 +66,9 @@ Briefly explain each relevant choice and ask only for unknowns:
   runs independently but may lag a build's revision. Ask whether a separate
   scan must block the parallel build or promotion; do not assume it does.
   Never silently remove or weaken an existing required gate.
-- For self-hosted Windows Azure builds, explain the default guarded post-job
-  cleanup template's benefits and limits; allow the user to override it.
+- For self-hosted Windows Azure builds, explain the guarded cleanup template's
+  benefits and limits. Include it by default only when all later post-job
+  inputs are known and preserved; allow the user to opt out.
 
 ## Modes
 

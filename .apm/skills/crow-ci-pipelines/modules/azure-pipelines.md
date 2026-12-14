@@ -86,8 +86,9 @@ Use when the [CI router](../SKILL.md) selects Azure. Apply the
    secret access, fork isolation, provider-side checks, and actual execution
    still require separate source, owner, or provider verification.
 7. For self-hosted Windows agents include the guarded
-   [post-job cleanup template](../templates/azure-cleanup-workspace.yml) by
-   default unless the user opts out. It frees workspace disk space using
+   [cleanup template](../templates/azure-cleanup-workspace.yml) by default
+   only when all later post-job inputs are known and preserved, and unless
+   the user opts out. It frees workspace disk space using
    Windows PowerShell rather than a separate cleanup extension. Replacing an
    extension can avoid that extension's outdated Node.js warnings, but
    `PowerShell@2` itself may use a Node.js task handler; it does not eliminate
@@ -95,8 +96,16 @@ Use when the [CI router](../SKILL.md) selects Azure. Apply the
    installed task and agent on the target Server.
    Copy it into the target repository or configure an authorized template
    repository: Azure resolves templates at compile time. Add a reference as
-   the last normal step of each applicable job, after test and artifact
-   publication; a steps template does not run in jobs that omit it.
+   the last normal step of each eligible job, after test and artifact
+   publication; a steps template does not run in jobs that omit it. Inventory
+   all later post-job handlers and their required files first. For example,
+   `Cache@2` saves caches in a post-job handler; its cached directory and
+   file-based key inputs must survive cleanup. This template deletes workspace
+   contents other than `.git` and skipped reparse points, so omit it when
+   required inputs may be deleted or cannot be determined. Do not rely on
+   `always()` or normal-step ordering to run after post-job handlers. An
+   alternative cleanup mechanism must have verified ordering and scope on the
+   target provider before use.
    It removes workspace contents, including hidden files, but preserves `.git`
    and skips reparse points. It does not clean other workspaces, agent temp,
    caches outside the workspace or server artifacts, and is not secure erasure.
@@ -157,6 +166,7 @@ and release parity remain unverified.
 
 See [Azure Pipelines security](https://learn.microsoft.com/azure/devops/pipelines/security/overview),
 [YAML templates](https://learn.microsoft.com/azure/devops/pipelines/process/templates),
+[pipeline caching](https://learn.microsoft.com/azure/devops/pipelines/release/caching),
 [repository resources](https://learn.microsoft.com/azure/devops/pipelines/yaml-schema/resources-repositories-repository),
 [Pipeline Artifact task support](https://learn.microsoft.com/azure/devops/pipelines/tasks/reference/publish-pipeline-artifact-v1),
 and [classic-to-YAML migration](https://learn.microsoft.com/azure/devops/pipelines/release/from-classic-pipelines).

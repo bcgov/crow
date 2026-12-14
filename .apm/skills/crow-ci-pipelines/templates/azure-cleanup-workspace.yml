@@ -1,3 +1,5 @@
+# This normal step runs before post-job handlers. Include only if its deletions
+# preserve every post-job input, including Cache@2 paths and file-based keys.
 steps:
 - task: PowerShell@2
   displayName: Clean job workspace
