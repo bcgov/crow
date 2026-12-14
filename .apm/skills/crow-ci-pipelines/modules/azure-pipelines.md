@@ -88,12 +88,36 @@ Use when the [CI router](../SKILL.md) selects Azure. Apply the
 7. For self-hosted Windows agents include the guarded
    [cleanup template](../templates/azure-cleanup-workspace.yml) by default
    only when all later post-job inputs are known and preserved, and unless
-   the user opts out. It frees workspace disk space using
-   Windows PowerShell rather than a separate cleanup extension. Replacing an
-   extension can avoid that extension's outdated Node.js warnings, but
+   the user opts out. It frees workspace disk space using PowerShell rather
+   than a separate cleanup extension. Prefer PowerShell 7 for Windows agents
+   when its installation and maintenance are verified; set the template's
+   `usePowerShell7` parameter to `true`. Otherwise it defaults to Windows
+   PowerShell 5.1 for compatibility; disclose the fallback and confirm it is
+   available and supported on the target. Windows PowerShell 5.1 is deprecated
+   but remains supported under the applicable Windows lifecycle; plan a move
+   to maintained PowerShell when the agent is ready. Test both supported
+   runtimes and do not assume PowerShell 7 is installed. For a verified
+   PowerShell 7 agent, reference the copied template with:
+
+   ```yaml
+   - template: templates/azure-cleanup-workspace.yml
+     parameters:
+       usePowerShell7: true
+   ```
+
+   Replacing an extension can avoid that extension's outdated Node.js warnings, but
    `PowerShell@2` itself may use a Node.js task handler; it does not eliminate
    Node.js dependencies or warnings from the agent or other tasks. Verify the
    installed task and agent on the target Server.
+   `PowerShell@2` selects task major version 2; a future major version 3 is
+   not selected automatically. Updates within the selected major may change
+   with the installed task/Server. With `usePowerShell7: true`, the task uses
+   `pwsh.exe` on the agent's PATH; installing a newer version does not update
+   the pipeline or guarantee which executable PATH selects. Recheck task
+   compatibility, runtime support, PATH and cleanup tests after upgrades;
+   do not switch task majors or runtimes without target verification.
+   The local fixtures exercise the script in each shell, not Azure's task
+   runtime selection; verify that separately on the target agent.
    Copy it into the target repository or configure an authorized template
    repository: Azure resolves templates at compile time. Add a reference as
    the last normal step of each eligible job, after test and artifact

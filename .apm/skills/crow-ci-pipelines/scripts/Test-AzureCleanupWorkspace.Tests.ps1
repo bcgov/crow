@@ -5,8 +5,13 @@ Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $templatePath = Join-Path $PSScriptRoot '..\templates\azure-cleanup-workspace.yml'
 $lines = @(Get-Content -LiteralPath $templatePath)
-if (($lines -join "`n") -notmatch '(?m)^  condition: always\(\)$') {
+$template = $lines -join "`n"
+if ($template -notmatch '(?m)^  condition: always\(\)$') {
     throw 'Cleanup template must run after unsuccessful jobs.'
+}
+if ($template -notmatch '(?m)^- name: usePowerShell7\n  type: boolean\n  default: false$' -or
+    $template -notmatch '(?m)^  inputs:\n    targetType: inline\n    pwsh: \$\{\{ parameters\.usePowerShell7 \}\}$') {
+    throw 'Cleanup runtime parameter must default to Windows PowerShell and control the task input.'
 }
 $start = [array]::IndexOf($lines, '    script: |')
 if ($start -lt 0) {

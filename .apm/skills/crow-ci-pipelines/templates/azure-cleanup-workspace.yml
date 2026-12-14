@@ -1,5 +1,10 @@
 # This normal step runs before post-job handlers. Include only if its deletions
 # preserve every post-job input, including Cache@2 paths and file-based keys.
+parameters:
+- name: usePowerShell7
+  type: boolean
+  default: false
+
 steps:
 - task: PowerShell@2
   displayName: Clean job workspace
@@ -12,6 +17,7 @@ steps:
     CLEANUP_AGENT_TEMP: $(Agent.TempDirectory)
   inputs:
     targetType: inline
+    pwsh: ${{ parameters.usePowerShell7 }}
     script: |
       $ErrorActionPreference = 'Stop'
 
