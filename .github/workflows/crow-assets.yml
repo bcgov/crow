@@ -89,12 +89,23 @@ jobs:
           & .\.github\scripts\Test-CrowPowerShell.ps1
 
   windows_powershell:
-    name: Windows PowerShell 5.1 compatibility
-    runs-on: windows-latest
+    name: Windows Server 2025 PowerShell 5.1 and 7 compatibility
+    # Match the supported Windows Server agent environment.
+    runs-on: windows-2025
     timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
+
+      - name: Test cleanup script with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          & .\.apm\skills\crow-ci-pipelines\scripts\Test-AzureCleanupWorkspace.Tests.ps1
+
+      - name: Test cleanup script with PowerShell 7
+        shell: pwsh
+        run: |
+          & .\.apm\skills\crow-ci-pipelines\scripts\Test-AzureCleanupWorkspace.Tests.ps1
 
       - name: Test data architecture model validation
         shell: powershell
