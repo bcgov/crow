@@ -100,15 +100,27 @@ Before merging:
 
 ## Credentials and verification
 
-After adding new servers, verify the installed Raven runtime contains
-`scripts/setup-credentials.ps1` (Windows) or
-`scripts/setup-credentials-mac.mjs` (macOS) and direct the user to that
-interactive script. If unavailable or on Linux, direct them to
-[Raven's current authentication guidance](https://github.com/bcgov/raven#2-configure-authentication).
-Do not request values in chat. For a source build, check the same relative
-path in the installed source runtime rather than assuming a release bundle.
+Installation verifies provenance, files, and codebase-memory startup without
+starting credential-dependent Raven services. It retains the verified runtime
+and helper before authentication. This is installation, not client activation
+or authenticated readiness. Follow [onboarding](onboarding.md) for credential
+entry, per-server repair, client configuration, and final verification.
 
-Verify configuration shape first, then start each selected MCP server long
-enough to establish that it does not exit immediately with a load or
-configuration error. Authentication failures remain failures with actionable
-Raven guidance; do not report setup success around them.
+The Raven-owned `scripts/credential-flow.mjs` contract is capability-checked,
+including on pinned or rollback runtimes. Older releases, including 0.3.0,
+do not implement this contract: explain the blocker and offer a compatible
+attested release or separately approved immutable source build. Never download
+an ad hoc helper, copy credential logic into Crow, or silently run the old
+all-services questionnaire. Authentication failures retain installed software.
+
+Release gate: do not publish this Crow onboarding change until a Raven release
+containing the helper has been published and its exact package versions are
+reviewed into the Crow server catalog. Merely documenting the dependency does
+not make the current 0.3.0 default compatible. Keep the two repository changes
+coordinated; do not invent an unpublished release version or provenance.
+
+The reviewed source contract in
+[Raven #123](https://github.com/bcgov/raven/pull/123) retains the scoped helper
+and adds encrypted-store transactions, explicit legacy import, and Linux
+environment-only configuration. A PR is not a published or attested release;
+do not treat an older 0.3.0 bundle as if it contains those changes.

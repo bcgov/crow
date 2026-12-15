@@ -180,3 +180,9 @@ trust level, selected servers, configuration impact, and rollback target.
 Build and verify the replacement before switching the fragment and state.
 Retain at least the previous verified runtime. Rollback must restore both
 runtime selection and generated configuration, then rerun verification.
+Runtime rollback does not roll back user credentials. A macOS record stored
+in multiple keychain items by a newer Raven build is unreadable by older
+single-item loaders. Preserve the record and use a compatible retained
+runtime; never clear credentials or substitute plaintext to make rollback
+pass. Legacy files are never a fallback, and external credential changes
+require fresh verification rather than cached retry.
