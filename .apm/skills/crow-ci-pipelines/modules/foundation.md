@@ -46,8 +46,12 @@ not a success-shaped warning.
   as a security boundary.
 - Restore dependencies reproducibly using the repository's lockfiles and
   verified wrappers; audit resolved dependencies with explicit failure
-  policy. Keep build/test gates ahead of publishing. Promote the same
-  verified artifact rather than rebuilding for deployment.
+  policy. Keep build/test gates ahead of publishing promotable artifacts.
+  Publish partial diagnostics only with owner approval and verified isolation
+  from automatic releases; a verified promotion gate must require successful
+  checks and complete artifacts from the same run. If that boundary cannot be
+  verified, do not publish partial outputs. Promote the same verified artifact
+  rather than rebuilding for deployment.
 - Scope caches to non-secret dependency data with keys derived from
   trusted manifests. Do not allow untrusted pull requests to poison caches
   consumed by privileged jobs.
@@ -82,8 +86,10 @@ not a success-shaped warning.
    `sonar.qualitygate.timeout`, or a verified provider gate that fails the
    job on failure or timeout. Azure's Publish Quality Gate Result task
    reports the result to the build summary; its polling timeout alone does
-   not enforce a blocking gate. Require the gate before artifact promotion
-   and verify failure, missing-result, and timeout behavior.
+   not enforce a blocking gate. When a gate is required for promotion, enforce
+   it before promotion and verify failure, missing-result, and timeout behavior.
+   Do not assume a separate nightly scan gates another build or its promotion;
+   preserve existing required gates and confirm any new blocking requirement.
 
 Consult the [GitHub secure-use reference](https://docs.github.com/en/actions/reference/security/secure-use),
 [Azure pipeline security guidance](https://learn.microsoft.com/azure/devops/pipelines/security/overview),

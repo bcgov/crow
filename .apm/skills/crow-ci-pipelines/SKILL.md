@@ -1,13 +1,14 @@
 ---
 name: crow-ci-pipelines
-description: Assess, troubleshoot, and author Java, .NET, or PHP CI in GitHub Actions, Azure Pipelines, or Jenkins, including existing tests, database-change artifacts, and Sonar version discovery when scanning.
+description: Assess, troubleshoot, and author Java, .NET, or PHP CI in GitHub Actions, Azure Pipelines, or Jenkins, including classic Azure build and release migration to YAML.
 ---
 
 # CI Pipelines
 
-Use for application CI, not for authoring operational releases, database
-refreshes, or production deployments. Assess those separately and preserve
-their existing approval and data-handling boundaries.
+Use for application CI and requested Azure YAML deployment authoring or
+classic-release migration. Authoring YAML does not authorize provider changes,
+pipeline runs, database changes or deployments. Database refreshes and
+unrelated operations remain out of scope.
 
 ## Route by evidence
 
@@ -20,9 +21,13 @@ their existing approval and data-handling boundaries.
    `.github/workflows/` or an explicitly requested GitHub workflow.
    Load [`modules/azure-pipelines.md`](modules/azure-pipelines.md) for
    Azure YAML, classic assessment, or a classic-to-YAML migration.
+   Also load [`modules/azure-release-migration.md`](modules/azure-release-migration.md)
+   when authoring or migrating an Azure YAML deployment pipeline.
    Load [`modules/jenkins.md`](modules/jenkins.md) for a `Jenkinsfile`
    or an explicitly requested Jenkins pipeline. Load multiple provider
    modules only when multiple providers are in scope.
+   Load [`modules/optimization.md`](modules/optimization.md) when authoring
+   or migrating CI, or when build speed or parallelism is in scope.
 3. For a .NET solution/project, load the existing
    [`.NET CI module`](../crow-application-development/modules/dotnet/testing-ci.md).
    For a Java Maven/Gradle project, load the existing
@@ -34,13 +39,37 @@ their existing approval and data-handling boundaries.
 4. Add future languages by routing their application-development CI module,
    without weakening the common gate or duplicating provider guidance.
    Unknown technologies require discovery, not invented commands.
-5. Only when Sonar scanning is part of the requested pipeline, load
+5. Only when Sonar scanning is part of a requested build or separate scan, load
    [`../crow-sonar-scan/modules/project-version.md`](../crow-sonar-scan/modules/project-version.md)
    to resolve `sonar.projectVersion` for the **target application**. This
    module supplies version discovery, not authorization to invoke the
    Sonar MCP scanner while authoring a pipeline. If no supported version
    source is found, omit the optional property and report why; do not
    invent a version or silently use Crow's package version.
+
+## Interview
+
+Briefly explain each relevant choice and ask only for unknowns:
+
+- New CI (optionally with an Azure YAML deployment pipeline); convert a
+  classic build while retaining its classic release (deployment stays
+  unchanged); or convert both build and release to Azure YAML. Explain that
+  authoring deployment YAML does not run it or configure external approvals.
+- Repository/clone and solution/project paths, existing definitions and
+  representative run logs. Inspect accessible evidence before asking again.
+- Agent OS and whether Windows agents are self-hosted; number of usable
+  agents, concurrent job capacity and shared hosts. Unknown capacity does
+  not block a provisional parallel design based on project dependencies and
+  build/test commands.
+- Whether Sonar is required. An inline scan runs with the build; offer it only
+  when straightforward. Otherwise recommend a separate nightly scan, which
+  runs independently but may lag a build's revision. Ask whether a separate
+  scan must block the parallel build or promotion; do not assume it does.
+  Never silently remove or weaken an existing required gate.
+- For self-hosted Windows Azure builds, explain the guarded cleanup template's
+  benefits and limits. Enable it only after validation on the target or a
+  representative agent confirms later post-job inputs and credential cleanup
+  are preserved; allow the user to opt out.
 
 ## Modes
 
@@ -51,22 +80,26 @@ their existing approval and data-handling boundaries.
 - **Troubleshoot:** reproduce the failing command when safe, identify the
   earliest failed stage and its root cause, and repair the pipeline without
   bypassing a failing check.
-- **Author:** confirm runner/toolchain, triggers, branch policy, target
-  artifact, required gates, all existing unit/integration/UI suites, and
+- **Author:** confirm runner/toolchain, triggers, branch policy, required
+  gates, all existing unit/integration/UI suites, and
   any database-change assets before adding the smallest valid provider
-  configuration. Default to wiring every runnable existing suite and
+  configuration. Identify the target artifact and consumer requirements; for
+  new parallel Azure builds, use the routed single-drop default when no
+  alternative is specified. Default to wiring every runnable existing suite and
   packaging applicable database changes; investigate missing infrastructure
   rather than silently skipping a suite. Request approval for consequential
   security or publication changes.
-- **Migrate:** inventory the classic build and release process, map each
-  observable requirement to a reviewed Azure YAML equivalent, run both
-  paths when practical, and cut over only after parity and rollback are
-  agreed. Do not silently replace deployment or operations jobs with CI.
+- **Migrate:** inventory the classic build and release process; map requested
+  build and release requirements to reviewed Azure YAML and separately
+  managed provider controls. Retain the classic release when requested.
+  Compare builds and releases when authorized and safe; cut over only after
+  artifact, deployment and control parity and rollback are verified and
+  approved. Do not silently drop deployment or operations jobs.
 
 ## Completion gate
 
 The selected provider and language modules reflect evidence; generated
 configuration passes available lint and build checks; all discovered
 automated suites and applicable database assets are accounted for; required
-reports and quality gates fail closed; any provider-side run, permission
-change, or classic migration not verified is stated as outstanding.
+reports and quality gates fail closed; deployment controls and any provider
+run, permission change, or migration parity not verified remain outstanding.

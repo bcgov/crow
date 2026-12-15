@@ -49,7 +49,7 @@ than copying Crow into every project.
 For an exact, reproducible install of this release, use:
 
 ```powershell
-apm install bcgov/crow#v0.21.4 --global --target copilot
+apm install bcgov/crow#v0.22.0 --global --target copilot
 ```
 
 ### Updating an installation
@@ -61,7 +61,7 @@ apm update --global --target copilot
 ```
 
 For Crow installed from `#stable`, this picks up the latest published stable
-release. An exact version tag such as `#v0.21.4` remains pinned to that release;
+release. An exact version tag such as `#v0.22.0` remains pinned to that release;
 to follow future releases, install the full package from `#stable` above once.
 APM refreshes the resolved commit in the global lockfile; do not edit it
 manually.
@@ -200,8 +200,9 @@ separately curated packages.
   including coordinated multi-agent work. Guidance only, not execution.
 - [Crow CI Pipeline Agent](.apm/agents/crow-ci-pipelines.agent.md) — Assesses
   and builds Java/.NET/PHP CI across GitHub Actions, Azure Pipelines, and
-  Jenkins. Inventories classic Azure builds and releases, analyzes supplied
-  definition details, and creates Azure YAML and Declarative Jenkinsfiles.
+  Jenkins. Migrates classic builds to Azure YAML, supports retained classic
+  releases, and migrates classic releases to Azure deployment YAML. Also
+  authors Declarative Jenkinsfiles.
 - [Crow B.C. Government UX Agent](.apm/agents/crow-bcgov-ux.agent.md)
 - [Crow Solution Architecture Agent](.apm/agents/crow-solution-architecture.agent.md)
 - [Crow Data Architecture Agent](.apm/agents/crow-data-architecture.agent.md) —
@@ -244,8 +245,9 @@ separately curated packages.
   [GitHub Actions](.apm/skills/crow-ci-pipelines/modules/github-actions.md),
   [Azure Pipelines](.apm/skills/crow-ci-pipelines/modules/azure-pipelines.md),
   and [Jenkins](.apm/skills/crow-ci-pipelines/modules/jenkins.md) guidance.
-  Includes existing automated tests, applicable database-change artifacts,
-  and application-version discovery when Sonar runs as part of CI.
+  Includes evidence-based optimization, Azure release migration, existing
+  automated tests, database-change artifacts, and Sonar placement and
+  version discovery.
 - [**crow-bcgov-ux**](.apm/skills/crow-bcgov-ux/SKILL.md) — B.C. Design
   System and WCAG 2.2 AA UX guidance, including plain-language interface text.
 - [**crow-solution-architecture**](.apm/skills/crow-solution-architecture/SKILL.md) —
@@ -318,7 +320,7 @@ apm install
 apm pack --archive --output build
 ```
 
-The resulting archive is `build/bcgov-crow-0.21.4.zip`. See
+The resulting archive is `build/bcgov-crow-0.22.0.zip`. See
 [crow-release](.apm/skills/crow-release/SKILL.md) for release gates and
 [crow-agent-skill-authoring](.apm/skills/crow-agent-skill-authoring/SKILL.md)
 for the asset authoring workflow.
