@@ -12,6 +12,12 @@ Remote-only OAuth setup never enters this flow.
    and per-server progress after an interruption.
    Runtime upgrades with no added servers proceed to fresh verification;
    incremental additions offer credential entry scoped to the added servers.
+   Local setup commands share an exclusive `setup.lock` in the state directory,
+   held throughout credential entry and verification. A concurrent command
+   stops without changing progress or the installation; wait for the active
+   command to finish and retry. After an interruption, inspect the lock's
+   owner PID and remove only that lock after confirming the owner has exited.
+   Locks are never reclaimed just because a terminal prompt takes time.
 2. Obtain separate approval for credential-store changes. Run
    `credentials --confirm` with the same `--state-dir`, optionally
    `--servers <installed-id,...>`. It capability-checks the installed Raven
@@ -63,6 +69,8 @@ Remote-only OAuth setup never enters this flow.
    revalidates the installed tree. Crow stores only status
    codes, timestamps, managed launch entries, and paths, never credentials,
    credential fingerprints, service URLs, or provider responses.
+   Check-stage failures and proof invalidations are saved before any provider
+   probe, including retries; a later timeout cannot restore invalid evidence.
    After a native import, external store repair or environment change, use
    fresh `verify --confirm`, not cached `--retry`, before client activation.
 4. Repair only the failing server: `credentials --servers jarvis
@@ -80,8 +88,11 @@ Remote-only OAuth setup never enters this flow.
    Connection failures need connectivity checks. After two failed attempts,
    offer a guided repair or pause; preserve installed software and progress.
 5. Once `configurationReady` is true for every installed Raven server (authenticated or explicitly
-   `auth-pending-client` with successful protocol checks), preview and separately approve the normal
+   `auth-pending-client` with successful protocol checks no older than five minutes,
+   or a fresh client proof), preview and separately approve the normal
    client configuration merge. Keep scanner and hook approvals separate.
+   Scoped verification leaves expired, unrequested servers pending without
+   probing them; readiness still covers the entire installation.
    Applied entries are recorded per target, independently of the most recently
    installed generation, so intervening installations cannot lose replacement
    ownership. No unapproved entry is replaced. Do not edit the installed
@@ -94,16 +105,20 @@ Remote-only OAuth setup never enters this flow.
    Only after an actual approved operation succeeds, record its status with
    `client-proof --servers <checked-id,...> --client copilot|portable
    [--config <verified-path>] --confirm`. Include codebase-memory-mcp when
-   checked. Raven servers must first pass protocol and configuration checks;
+   checked. Raven servers must first pass protocol and configuration checks
+   within the last five minutes;
    failed or unchecked entries cannot receive proof. Never use this command to infer or fabricate evidence from the
    helper, a config file, or process survival. It stores only a verified status
    and timestamp tied to the applied runtime and config target, not tool
    arguments or provider data. `status` and `verify --retry --confirm` resume these observations;
    fresh `verify --confirm` invalidates proofs for every rechecked server.
-   this is the agent's attestation after reconnect/restart, not mechanical
+   This is the agent's attestation after reconnect/restart, not mechanical
    detection of which already-running client process answered.
    Observations expire after five minutes and credential edits invalidate affected
    proofs. For portable clients pass the same config path on subsequent checks.
+   `ready` requires fresh client proof for every managed entry, including
+   codebase-memory-mcp, bound to this installation and config target. A
+   successful helper probe alone never completes setup.
 
 ## Verification limits
 

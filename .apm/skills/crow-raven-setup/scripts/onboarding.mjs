@@ -100,6 +100,28 @@ export function saveProgress(stateDir, progress) {
   }
 }
 
+export async function withStateLock(stateDir, action) {
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+  const lock = join(stateDir, "setup.lock");
+  try {
+    writeFileSync(lock, `${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() })}\n`,
+      { flag: "wx", mode: 0o600 });
+  } catch (error) {
+    if (error.code === "EEXIST") {
+      throw new Error(`Another Crow setup operation holds the lock at ${lock}. Wait for it to finish; after an interruption, confirm the owner process has exited before removing the lock.`);
+    }
+    throw error;
+  }
+  const release = () => unlinkSync(lock);
+  process.once("exit", release);
+  try {
+    return await action();
+  } finally {
+    process.removeListener("exit", release);
+    release();
+  }
+}
+
 export function selectedInstalledServers(state, requested) {
   const ids = requested == null ? state.selectedServers : requested.split(",");
   if (ids.length === 0 || new Set(ids).size !== ids.length ||
@@ -198,14 +220,15 @@ export async function editInTerminal({ invocation, servers, fields, stateDir, ru
   } finally { if (existsSync(resultPath)) unlinkSync(resultPath); }
 }
 
+export function verificationIsFresh(entry, now = Date.now()) {
+  const age = now - Date.parse(entry?.checkedAt);
+  return entry?.protocol === true && ["authenticated", "auth-pending-client"].includes(entry.status) &&
+    age >= 0 && age <= 5 * 60 * 1000;
+}
+
 export function retryServers(state, progress, requested, retry, now = Date.now()) {
-  return selectedInstalledServers(state, requested).filter((id) => {
-    const entry = progress.results[id];
-    const reusable = (entry?.status === "authenticated" && entry.protocol) ||
-      (entry?.status === "auth-pending-client" && entry.protocol);
-    return !retry || !reusable ||
-      now - Date.parse(entry.checkedAt) > 5 * 60 * 1000 || now < Date.parse(entry.checkedAt);
-  });
+  return selectedInstalledServers(state, requested).filter((id) =>
+    !retry || !verificationIsFresh(progress.results[id], now));
 }
 
 export function credentialRepairFields(ids, progress, descriptor, explicit) {
@@ -250,8 +273,8 @@ export function recordClientProof(progress, state, configPath, ids, now = new Da
   }
   if (new Set(ids).size !== ids.length) throw new Error("Choose distinct managed server IDs for client proof.");
   if (ids.some((id) => state.selectedServers.includes(id) &&
-      !(progress.results[id]?.protocol && ["authenticated", "auth-pending-client"].includes(progress.results[id].status)))) {
-    throw new Error("Verify each selected Raven server successfully before recording an actual tool check.");
+      !verificationIsFresh(progress.results[id], +now))) {
+    throw new Error("Verify each selected Raven server successfully within five minutes before recording an actual tool check.");
   }
   client.proofs ??= {};
   for (const id of ids) client.proofs[id] = { status: "verified", checkedAt: now.toISOString() };
