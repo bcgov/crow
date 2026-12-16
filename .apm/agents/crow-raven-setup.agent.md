@@ -122,9 +122,9 @@ workflow below; unresolved selection must be clarified first.
 4. Resolve the Raven suite release (or source ref) and codebase-memory-mcp
    version into a deterministic plan, preview its paths, commands, trust level,
    effects, and SHA-256 digest, and run that unchanged plan only after
-   confirmation. The reviewed local catalog targets Raven 0.3.0; load
+   confirmation. The reviewed local catalog targets Raven 0.4.0; load
    `crow-raven-setup/modules/delivery-and-updates.md` for its upgrade requirements
-   before proposing an update from 0.2.0.
+   before proposing an update from an earlier release.
 5. When Sonar MCP is installed or `sonar` is selected in this setup, prepare a
    separate preview for the generic SonarScanner CLI and, when a compatible
    .NET SDK is present, SonarScanner for .NET (MSBuild). Resolve exact stable

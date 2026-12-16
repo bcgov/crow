@@ -110,7 +110,7 @@ test("helper negotiation rejects old capabilities and never forwards raw failure
     { DISPLAY: ":0", PATH: "/usr/bin" }), /credential-store-unsupported.*environment variables/);
 });
 
-test("Raven's store errors retain safe recovery guidance without exposing helper details", () => {
+test("Raven's setup errors retain safe recovery guidance without exposing helper details", () => {
   for (const [code, guidance] of [
     ["credential-store-missing", /credential entry/],
     ["credential-store-unreadable", /preserve.*store/i],
@@ -118,6 +118,8 @@ test("Raven's store errors retain safe recovery guidance without exposing helper
     ["credential-store-changed", /retry.*fields/i],
     ["credential-store-unsupported", /environment variables/],
     ["legacy-file-unreadable", /legacy file.*not deleted/i],
+    ["invalid-input", /single line.*without saving/i],
+    ["invalid-environment", /environment override.*fresh.*verify --confirm/i],
   ]) {
     assert.throws(() => invokeHelper({ command: "node", helper: "helper.mjs" }, "check", ["jarvis"], () => ({
       status: 1, stdout: JSON.stringify({ schemaVersion: 1, error: code,
@@ -2212,10 +2214,10 @@ test("Raven release metadata reconciles reviewed servers and native launchers", 
   }
 });
 
-test("Crow's reviewed catalog accepts Raven v0.3.0 release contracts", () => {
+test("Crow's reviewed catalog accepts Raven v0.4.0 release contracts", () => {
   const catalog = JSON.parse(readFileSync(new URL("../resources/raven-servers.json", import.meta.url), "utf8"));
   for (const server of catalog.servers) {
-    assert.equal(server.packageVersion, "0.3.0", server.id);
+    assert.equal(server.packageVersion, "0.4.0", server.id);
   }
 
   const ado = catalog.servers.find((server) => server.id === "ado");
@@ -2226,7 +2228,7 @@ test("Crow's reviewed catalog accepts Raven v0.3.0 release contracts", () => {
       package: "@nrs/ado-mcp",
       launcher: "raven-ado",
       entrypoint: "packages/ado-mcp/dist/index.js",
-      packageVersion: "0.3.0",
+      packageVersion: "0.4.0",
       access: "read-write"
     }]
   };

@@ -46,17 +46,30 @@ before switching state; never update the active checkout in place.
 
 ## Freshness and updates
 
-### Raven 0.2.0 to 0.3.0
+### Upgrading to Raven 0.4.0
 
-The reviewed local catalog targets the 17 bundled Raven 0.3.0 servers.
+The reviewed local catalog targets the 17 bundled Raven 0.4.0 servers.
 Keep exact package-version, entrypoint, and access checks; never bypass a
-catalog mismatch or silently fall back to source delivery. Existing 0.2.0
+catalog mismatch or silently fall back to source delivery. The existing
 state remains the rollback target until the replacement passes verification.
 Sysdig remains a separately configured hosted endpoint, not a bundled server.
 
 Before approval, disclose the
-[Raven 0.3.0 upgrade notes](https://github.com/bcgov/raven/releases/tag/v0.3.0):
+[Raven 0.4.0 upgrade notes](https://github.com/bcgov/raven/releases/tag/v0.4.0):
 
+- Settings come from the encrypted Windows/macOS store or actual environment
+  variables. A legacy `~/.raven/.env` is never read automatically on any
+  platform. Follow [onboarding](onboarding.md) for separately approved native
+  import; do not read or delete the file through Crow. Linux uses approved
+  environment injection, not a Raven credential store.
+- Credential entry uses the shared scoped helper, including field-level
+  repair. Invalid environment overrides must be corrected at their source,
+  not repeatedly entered in the encrypted store.
+- macOS stores larger than one keychain item cannot be read by Raven 0.3.0
+  or earlier. Preserve the store and retain a compatible runtime; runtime
+  rollback never rolls back credentials.
+- Empty optional settings use their defaults or next aliases rather than
+  disabling those fallbacks. Explicit environment overrides remain active.
 - `ADO_BASE_URL` and `SONARQUBE_URL` require HTTPS and reject credentials,
   queries, and fragments. Existing HTTP configurations need user correction
   through Raven's credential workflow; do not read or echo secret values.
@@ -64,7 +77,7 @@ Before approval, disclose the
   the organization in `ADO_DEFAULT_COLLECTION`, not in the base URL path.
   Azure DevOps Server URL paths are unchanged.
 
-Resolve the exact requested release with `plan --raven-version 0.3.0` and the
+Resolve the exact requested release with `plan --raven-version 0.4.0` and the
 selected server IDs. Keep codebase-memory-mcp version changes explicit in the
 same reviewed plan; an available 0.12.1 update is not permission to install it.
 Preserve attestation, configuration approval, startup checks, and rollback.

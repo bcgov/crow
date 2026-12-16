@@ -11,7 +11,7 @@ const helperErrors = new Set([
   "invalid-selection", "invalid-fields", "invalid-arguments", "interactive-terminal-required",
   "cancelled", "runtime-unavailable", "credential-store-unreadable", "credential-store-changed", "unsupported-value",
   "credential-store-missing", "credential-store-busy", "credential-store-unsupported",
-  "legacy-file-unreadable", "empty-value", "result-file-exists",
+  "legacy-file-unreadable", "empty-value", "result-file-exists", "invalid-input", "invalid-environment",
 ]);
 const recoveryGuidance = {
   "credential-store-missing": "Run credential entry in your own terminal to create the store.",
@@ -20,6 +20,8 @@ const recoveryGuidance = {
   "credential-store-changed": "Another writer changed the selected settings; retry the affected fields.",
   "credential-store-unsupported": "Raven uses environment variables only on this platform. Supply them through an approved launcher or secret manager to both the verification process and MCP client, then run verify --confirm. No plaintext file is read.",
   "legacy-file-unreadable": "The legacy file was not deleted; recover it before retrying an explicitly approved import.",
+  "invalid-input": "Enter each setting as a single line in your own terminal. Setup cancelled without saving; retry credential entry.",
+  "invalid-environment": "Correct the environment override in the approved launcher or secret manager, not in the credential store, then run fresh verify --confirm.",
 };
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);

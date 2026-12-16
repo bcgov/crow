@@ -138,8 +138,10 @@ supports its schema; otherwise follow its native MCP setup flow. Installation
 finishes without service credentials. After separate approval, setup opens
 Raven's scoped credential helper in your own terminal, checks each server,
 and repairs failed fields without reinstalling. Secrets never enter the
-agent conversation. This flow requires a compatible Raven helper; older
-releases are explicitly blocked rather than given unsupported flags.
+agent conversation. The reviewed catalog targets
+[Raven 0.4.0](https://github.com/bcgov/raven/releases/tag/v0.4.0), which includes
+the scoped helper. Older incompatible runtimes are explicitly blocked rather
+than given unsupported flags.
 Windows and macOS use Raven's encrypted stores; Linux uses an approved
 environment launcher or secret manager and skips credential entry. Legacy
 `.env` files are never read automatically: any native import requires a

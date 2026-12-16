@@ -106,21 +106,16 @@ and helper before authentication. This is installation, not client activation
 or authenticated readiness. Follow [onboarding](onboarding.md) for credential
 entry, per-server repair, client configuration, and final verification.
 
-The Raven-owned `scripts/credential-flow.mjs` contract is capability-checked,
-including on pinned or rollback runtimes. Older releases, including 0.3.0,
-do not implement this contract: explain the blocker and offer a compatible
-attested release or separately approved immutable source build. Never download
-an ad hoc helper, copy credential logic into Crow, or silently run the old
-all-services questionnaire. Authentication failures retain installed software.
+The reviewed catalog targets published
+[Raven 0.4.0](https://github.com/bcgov/raven/releases/tag/v0.4.0), which includes
+the Raven-owned `scripts/credential-flow.mjs` contract, encrypted-store
+transactions, explicit legacy import, and Linux environment-only configuration.
+Verify the release provenance and exact catalog contracts during installation;
+a version reference alone is not artifact verification.
 
-Release gate: do not publish this Crow onboarding change until a Raven release
-containing the helper has been published and its exact package versions are
-reviewed into the Crow server catalog. Merely documenting the dependency does
-not make the current 0.3.0 default compatible. Keep the two repository changes
-coordinated; do not invent an unpublished release version or provenance.
-
-The reviewed source contract in
-[Raven #123](https://github.com/bcgov/raven/pull/123) retains the scoped helper
-and adds encrypted-store transactions, explicit legacy import, and Linux
-environment-only configuration. A PR is not a published or attested release;
-do not treat an older 0.3.0 bundle as if it contains those changes.
+Capability-check the helper on every selected runtime, including pinned or
+rollback runtimes. Raven 0.3.0 and earlier do not implement scoped onboarding:
+explain the blocker and offer the compatible attested release or a separately
+approved immutable source build. Never download an ad hoc helper, copy
+credential logic into Crow, or silently run the old all-services questionnaire.
+Authentication failures retain installed software.

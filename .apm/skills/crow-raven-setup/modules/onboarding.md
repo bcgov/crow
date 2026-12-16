@@ -37,8 +37,8 @@ Remote-only OAuth setup never enters this flow.
    field leaves the server unready, not successfully configured; Enter keeps
    that cleared state on later edits. A newly supplied dependent credential
    reopens its cleared prerequisite for correction or an explicit `:clear`
-   acknowledgement. EOF and
-   terminal closure cancel without saving. Raven's legacy `-Verify`/`--verify`
+   acknowledgement. Multiline input, EOF, and terminal closure cancel without
+   saving; enter one line per setting. Raven's legacy `-Verify`/`--verify`
    inspect stored keys offline; Crow's `verify` checks MCP/provider readiness.
    If an upgrade reports a leftover `~/.raven/.env`, explain that it is never
    read at startup or during normal setup. Offer Raven's existing explicit
@@ -128,6 +128,11 @@ Missing stores need initial entry; unreadable stores must be preserved and
 unlocked or recovered, never overwritten automatically. `credential-store-busy`
 means wait for the writer; remove a stale lock only after confirming its owner
 has exited. `credential-store-changed` means retry the affected fields.
+`invalid-input` means retry single-line entry in the user's terminal after
+cancellation without saving. `invalid-environment` requires correcting the
+override in the approved launcher or secret manager, not repeating a store
+edit that cannot take precedence. Run fresh `verify --confirm` after correcting
+the environment.
 Crow reports only allowlisted error codes and its own recovery guidance.
 
 ## Completion

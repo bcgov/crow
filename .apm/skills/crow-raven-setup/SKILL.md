@@ -81,8 +81,8 @@ workflow; clarify unresolved selection before inspecting state.
 3. Use Raven's attested bundled release by default. Use `--delivery source`
    only as an explicit fallback. Generate the exact setup plan, present its
    SHA-256 digest and effects, and obtain confirmation bound to that unchanged
-   plan. The reviewed local catalog targets Raven 0.3.0; use
-   `modules/delivery-and-updates.md` for the 0.2.0 upgrade requirements.
+   plan. The reviewed local catalog targets Raven 0.4.0; use
+   `modules/delivery-and-updates.md` for the upgrade requirements.
 4. Use `crow-raven-setup.mjs`; do not recreate its installation, version
    resolution, state, or fragment-generation logic in model-authored commands.
    This script manages Raven and codebase-memory-mcp only. The setup agent
