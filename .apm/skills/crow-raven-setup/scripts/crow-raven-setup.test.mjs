@@ -246,6 +246,7 @@ test("fresh verification clears scoped client proofs and reports readiness for t
     acceptVerification(progress, state.selectedServers, { results: Object.fromEntries(
       state.selectedServers.map((id) => [id, { status: "auth-pending-client", protocol: true }])) }, now);
     for (const path of [config, join(root, "other.json")]) {
+      writeFileSync(path, JSON.stringify(state.managedFragment));
       progress.clients[path] = { installationKey: installationKey(state), entries: state.managedFragment.mcpServers };
       recordClientProof(progress, state, path, state.selectedServers, now);
     }
@@ -371,6 +372,7 @@ test("readiness rejects stale unrequested results and requires fresh proofs for 
     const checked = verifyInstalledServers(args, context, helper);
     assert.equal(checked.configurationReady, true);
     assert.equal(checked.ready, false);
+    writeFileSync(config, JSON.stringify(state.managedFragment));
     progress.clients[config] = { installationKey: installationKey(state), entries: state.managedFragment.mcpServers };
     recordClientProof(progress, state, config, state.selectedServers);
     assert.equal(verifyInstalledServers(args, context, helper).ready, false);
@@ -381,6 +383,80 @@ test("readiness rejects stale unrequested results and requires fresh proofs for 
     assert.equal(verifyInstalledServers(args, context, helper).ready, false);
     progress.clients[config].proofs.jira.checkedAt = new Date(Date.now() + 60000).toISOString();
     assert.equal(verifyInstalledServers(args, context, helper).ready, false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("cached client proofs require matching current managed launch definitions", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-proof-config-"));
+  const diagnostics = [];
+  t.mock.method(console, "error", (message) => diagnostics.push(message));
+  try {
+    const config = join(root, "mcp-config.json");
+    const definitions = {
+      jarvis: { command: "node", args: ["jarvis.mjs"] },
+      "codebase-memory-mcp": { command: "node", args: ["codebase.mjs"] },
+    };
+    const state = { selectedServers: ["jarvis"], codebaseMemory: { installPath: root },
+      managedFragment: { mcpServers: definitions } };
+    const progress = readProgress(root, state);
+    progress.clients[config] = { installationKey: installationKey(state), entries: structuredClone(definitions) };
+    acceptVerification(progress, ["jarvis"], { results: { jarvis: { status: "auth-pending-client", protocol: true } } });
+    writeFileSync(config, JSON.stringify(state.managedFragment));
+    recordClientProof(progress, state, config, Object.keys(definitions));
+    const context = { state, progress, target: { stateDir: root }, ids: ["jarvis"],
+      invocation: { command: "node", helper: "helper.mjs" },
+      descriptor: { servers: { jarvis: "jarvis" }, groups: { jarvis: [{ key: "JARVIS_TOKEN", secret: true }] } } };
+    const verify = () => verifyInstalledServers({ config, retry: true }, context, (command, args) => {
+      assert.equal(args[1], "check", "Fresh protocol results should not cause extra provider probes.");
+      return { status: 0, stdout: JSON.stringify({ schemaVersion: 1, errors: [], environmentKeys: [] }) };
+    });
+    assert.equal(verify().ready, true);
+    const changed = [
+      { ...definitions, jarvis: { ...definitions.jarvis, command: "different-node" } },
+      { ...definitions, jarvis: { ...definitions.jarvis, args: ["different.mjs"] } },
+      { ...definitions, jarvis: { ...definitions.jarvis, env: { EXAMPLE: "synthetic-private-value" } } },
+      { ...definitions, jarvis: { ...definitions.jarvis, cwd: root } },
+      { ...definitions, jarvis: { ...definitions.jarvis, type: "http" } },
+      { "codebase-memory-mcp": definitions["codebase-memory-mcp"] },
+    ];
+    for (const entries of changed) {
+      const bytes = JSON.stringify({ mcpServers: entries });
+      writeFileSync(config, bytes);
+      const result = verify();
+      assert.equal(result.ready, false);
+      assert.deepEqual(result.clientVerifiedServers, ["codebase-memory-mcp"]);
+      assert.equal(readFileSync(config, "utf8"), bytes);
+    }
+    writeFileSync(config, JSON.stringify({ mcpServers: {
+      ...definitions, "codebase-memory-mcp": { ...definitions["codebase-memory-mcp"], args: ["different.mjs"] },
+    } }));
+    const changedCodebase = verify();
+    assert.equal(changedCodebase.ready, false);
+    assert.deepEqual(changedCodebase.clientVerifiedServers, ["jarvis"]);
+    for (const bytes of [
+      '{"secret":"synthetic-private-value",',
+      "[]", '{"mcpServers":[]}', '{"servers":{}}', "{}",
+    ]) {
+      writeFileSync(config, bytes);
+      assert.equal(verify().ready, false);
+      assert.deepEqual(clientVerifiedServers(progress, state, config), []);
+    }
+    assert.ok(diagnostics.some((message) => /configuration.*pending/.test(message)));
+    assert.ok(diagnostics.every((message) => !message.includes("synthetic-private-value")));
+    unlinkSync(config);
+    assert.equal(verify().ready, false);
+    assert.deepEqual(clientVerifiedServers(progress, state, config), []);
+    mkdirSync(config);
+    assert.equal(verify().ready, false);
+    rmSync(config, { recursive: true });
+    for (const jarvis of [definitions.jarvis, { type: "stdio", ...definitions.jarvis }]) {
+      writeFileSync(config, JSON.stringify({ otherSetting: "preserved", mcpServers: {
+        ...definitions, jarvis, unrelated: { type: "http", url: "https://example.invalid/mcp" },
+      } }));
+      assert.equal(verify().ready, true);
+    }
+    progress.clients[config].entries.jarvis.command = "previous-node";
+    assert.equal(verify().ready, false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -467,6 +543,7 @@ test("client proof is bound to the applied runtime and target, expires, and sett
       managedFragment: { mcpServers: { rfcbuddy: { command: "node", args: [] } } } };
     const progress = readProgress(root, state);
     const config = join(root, "mcp-config.json");
+    writeFileSync(config, JSON.stringify(state.managedFragment));
     const now = new Date();
     assert.throws(() => recordClientProof(progress, state, config, ["rfcbuddy"]), /Apply/);
     progress.clients[config] = { installationKey: installationKey(state), entries: state.managedFragment.mcpServers };

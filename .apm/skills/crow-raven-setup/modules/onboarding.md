@@ -119,6 +119,15 @@ Remote-only OAuth setup never enters this flow.
    `ready` requires fresh client proof for every managed entry, including
    codebase-memory-mcp, bound to this installation and config target. A
    successful helper probe alone never completes setup.
+   Cached proofs count only while each current managed launch definition
+   matches both the installation and the recorded applied entry. Equivalent
+   explicit `type: stdio` is accepted; unrelated config edits do not discard
+   matching proofs. Changed or missing entries remain pending. Missing or
+   malformed configuration cannot establish client readiness; unreadable or
+   malformed files produce a diagnostic without exposing their contents.
+   Verification never rewrites the client config. Repair it through the
+   separately approved preview/apply flow, then reconnect and repeat the
+   affected in-client checks.
 
 ## Verification limits
 

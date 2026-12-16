@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { matchingClientServers } from "./client-config.mjs";
 
 const resultStatuses = new Set([
   "authenticated", "auth-pending-client", "needs-credentials", "invalid-url", "invalid-value",
@@ -259,10 +260,13 @@ export function invalidateCredentials(progress, state, descriptor, groups, posit
 export function clientVerifiedServers(progress, state, configPath, now = Date.now()) {
   const client = progress.clients[configPath];
   if (client?.installationKey !== installationKey(state)) return [];
-  return Object.entries(client.proofs ?? {}).filter(([, proof]) => {
+  const fresh = Object.entries(client.proofs ?? {}).filter(([, proof]) => {
     const age = now - Date.parse(proof.checkedAt);
     return age >= 0 && age <= 5 * 60 * 1000;
-  }).map(([id]) => id);
+  });
+  if (fresh.length === 0) return [];
+  const matching = new Set(matchingClientServers(configPath, state.managedFragment.mcpServers, client.entries));
+  return fresh.filter(([id]) => matching.has(id)).map(([id]) => id);
 }
 
 export function recordClientProof(progress, state, configPath, ids, now = new Date()) {
