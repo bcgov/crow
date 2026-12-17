@@ -16,13 +16,24 @@ Remote-only OAuth setup never enters this flow.
    held throughout credential entry and verification. A concurrent command
    stops without changing progress or the installation; wait for the active
    command to finish and retry. After an interruption, inspect the lock's
-   owner PID and remove only that lock after confirming the owner has exited.
-   Locks are never reclaimed just because a terminal prompt takes time.
+   owner PID and any `pendingCredentialTerminal` completion-marker path.
+   Remove only that lock after confirming both Crow and any credential helper
+   have ended. A dead Crow PID alone does not prove that the separately opened
+   helper has stopped. Locks are never reclaimed just because a prompt takes time.
 2. Obtain separate approval for credential-store changes. Run
    `credentials --confirm` with the same `--state-dir`, optionally
    `--servers <installed-id,...>`. It capability-checks the installed Raven
-   helper and opens a user-controlled terminal, waits for completion, and
-   receives only a sanitized outcome. Never relay secret input/output through
+   helper and opens a user-controlled terminal. Interactive entry has no time
+   limit: keep the setup operation running until the helper exits after saving
+   or cancelling. The terminal wrapper writes a completion marker only after
+   its foreground helper ends; a saved outcome or a stopped terminal waiter
+   alone cannot release the setup lock. Non-interactive checks and provider
+   verification retain their bounded timeouts. If the waiter fails, report it
+   and continue waiting for helper completion rather than retrying setup or
+   verification concurrently. If Crow is interrupted first, preserve its lock
+   and pending-terminal record; finish or cancel the original terminal before
+   recovering the stale lock. Only sanitized outcomes escape the terminal.
+   Never relay secret input/output through
    agent tools, ask for secrets in chat, or provide download/copy-paste steps.
    The helper owns required fields, provider guidance, shared authentication,
    validation, storage, and platform-specific behavior. The existing Raven

@@ -104,19 +104,35 @@ export function saveProgress(stateDir, progress) {
 export async function withStateLock(stateDir, action) {
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   const lock = join(stateDir, "setup.lock");
+  const owner = { pid: process.pid, startedAt: new Date().toISOString() };
   try {
-    writeFileSync(lock, `${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() })}\n`,
-      { flag: "wx", mode: 0o600 });
+    writeFileSync(lock, `${JSON.stringify(owner)}\n`, { flag: "wx", mode: 0o600 });
   } catch (error) {
     if (error.code === "EEXIST") {
-      throw new Error(`Another Crow setup operation holds the lock at ${lock}. Wait for it to finish; after an interruption, confirm the owner process has exited before removing the lock.`);
+      throw new Error(`Another Crow setup operation holds the lock at ${lock}. Wait for it to finish; after an interruption, confirm both the owner process and any credential helper have ended before removing the lock.`);
     }
     throw error;
   }
-  const release = () => unlinkSync(lock);
+  const terminalGuard = {
+    started(completionPath) {
+      owner.pendingCredentialTerminal = completionPath;
+      writeFileSync(lock, `${JSON.stringify(owner)}\n`, { mode: 0o600 });
+    },
+    finished() {
+      delete owner.pendingCredentialTerminal;
+      writeFileSync(lock, `${JSON.stringify(owner)}\n`, { mode: 0o600 });
+    },
+  };
+  const release = () => {
+    if (owner.pendingCredentialTerminal && !existsSync(owner.pendingCredentialTerminal)) {
+      console.error(`WARNING: Credential helper completion is unconfirmed; setup lock retained at ${lock}. Finish or cancel the original credential terminal and confirm the helper has ended before recovery.`);
+      return;
+    }
+    unlinkSync(lock);
+  };
   process.once("exit", release);
   try {
-    return await action();
+    return await action(terminalGuard);
   } finally {
     process.removeListener("exit", release);
     release();
@@ -179,37 +195,47 @@ export function terminalInvocation(invocation, servers, fields, resultPath, plat
   requireCredentialStore(platform);
   const args = [invocation.helper, "edit", "--servers", servers.join(","),
     ...(fields?.length ? ["--fields", fields.join(",")] : []), "--result-file", resultPath];
+  const completionPath = `${resultPath}.finished`;
   if (platform === "win32") {
-    const inner = encode(`& ${[invocation.command, ...args].map(quotePowerShell).join(" ")}; exit $LASTEXITCODE`);
+    const inner = encode(`$ErrorActionPreference = 'Stop'; & ${[invocation.command, ...args].map(quotePowerShell).join(" ")}; $credentialExit = $LASTEXITCODE; [System.IO.File]::WriteAllText(${quotePowerShell(completionPath)}, ''); exit $credentialExit`);
     const command = "powershell.exe";
     const outer = `$p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-EncodedCommand','${inner}') -Wait -PassThru; exit $p.ExitCode`;
     return { command, args: ["-NoProfile", "-NonInteractive", "-EncodedCommand", encode(outer)] };
   }
   const shellCommand = [invocation.command, ...args].map(quoteShell).join(" ");
   if (platform === "darwin") {
-    const portableShellCommand = "/bin/sh -c " + quoteShell(shellCommand);
+    const portableShellCommand = "/bin/sh -c " + quoteShell(
+      `${shellCommand}; credential_status=$?; printf '' > ${quoteShell(completionPath)}; exit "$credential_status"`);
     return { command: "/usr/bin/osascript", args: ["-e",
       `tell application "Terminal"\nactivate\nset setupTab to do script ${JSON.stringify(portableShellCommand)}\nrepeat while busy of setupTab\ndelay 0.2\nend repeat\nend tell`] };
   }
   throw new Error("A user-controlled local terminal is required for credential entry. Attach a supported desktop terminal; no credentials were requested and installation was retained.");
 }
 
-export async function editInTerminal({ invocation, servers, fields, stateDir, run = spawnSync }) {
+export async function editInTerminal({ invocation, servers, fields, stateDir, run = spawnSync,
+  platform = process.platform, terminalGuard }) {
   const resultPath = join(stateDir, `credential-result-${randomUUID()}.json`);
-  const deadline = Date.now() + 15 * 60 * 1000;
+  const completionPath = `${resultPath}.finished`;
+  const terminal = terminalInvocation(invocation, servers, fields, resultPath, platform);
+  let helperEnded = false;
+  terminalGuard?.started(completionPath);
   try {
-    const terminal = terminalInvocation(invocation, servers, fields, resultPath);
     const child = run(terminal.command, terminal.args, {
-      stdio: "ignore", timeout: 15 * 60 * 1000, windowsHide: true,
+      stdio: "ignore", windowsHide: true,
     });
-    if ((child.error || child.status !== 0) && !existsSync(resultPath)) {
-      throw new Error("Credential entry was cancelled, failed, or the terminal is unavailable. Installation was retained; retry credentials, not setup.");
+    if (child.error && child.pid === 0) {
+      helperEnded = true;
+      throw new Error("The credential terminal is unavailable and was not started. Installation was retained; retry credentials, not setup.");
     }
-    // Some desktop terminal launchers return before their interactive child exits.
-    while (!existsSync(resultPath) && Date.now() < deadline) {
+    if ((child.error || child.status !== 0) && !existsSync(completionPath)) {
+      console.error("WARNING: The credential terminal waiter ended without confirming helper completion. Finish or cancel the original credential terminal; setup will keep waiting with the lock held.");
+    }
+    // Only the terminal wrapper can attest that its foreground helper has exited.
+    while (!existsSync(completionPath)) {
       await new Promise((resolveWait) => setTimeout(resolveWait, 200));
     }
-    if (!existsSync(resultPath)) throw new Error("Credential terminal timed out; installation was retained.");
+    helperEnded = true;
+    if (!existsSync(resultPath)) throw new Error("The credential helper ended without a Raven outcome. Installation was retained; retry credentials, not setup.");
     let result;
     try { result = JSON.parse(readFileSync(resultPath, "utf8")); }
     catch { throw new Error("Raven returned an invalid terminal outcome; installation was retained."); }
@@ -218,7 +244,14 @@ export async function editInTerminal({ invocation, servers, fields, stateDir, ru
       throw helperFailure(result?.error);
     }
     return result.groups;
-  } finally { if (existsSync(resultPath)) unlinkSync(resultPath); }
+  } finally {
+    if (helperEnded) {
+      terminalGuard?.finished();
+      for (const path of [resultPath, completionPath]) {
+        if (existsSync(path)) unlinkSync(path);
+      }
+    }
+  }
 }
 
 export function verificationIsFresh(entry, now = Date.now()) {

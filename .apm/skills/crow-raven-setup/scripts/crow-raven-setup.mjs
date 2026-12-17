@@ -2787,7 +2787,7 @@ function statusCommand(args) {
   }, null, 2));
 }
 
-async function editInstalledCredentials(args, { state, target, ids, invocation, descriptor, progress,
+async function editInstalledCredentials(args, { state, target, ids, invocation, descriptor, progress, terminalGuard,
   platform = process.platform }, edit = editInTerminal) {
     requireCredentialStore(platform);
     const fields = credentialRepairFields(ids, progress, descriptor, args.fields?.split(","));
@@ -2800,7 +2800,7 @@ async function editInstalledCredentials(args, { state, target, ids, invocation, 
       descriptor.groups[id].some((field) => fields.includes(field.key)))) : groups;
     invalidateCredentials(progress, state, descriptor, affected, true);
     saveProgress(target.stateDir, progress);
-    const changed = await edit({ invocation, servers: ids, fields, stateDir: target.stateDir });
+    const changed = await edit({ invocation, servers: ids, fields, stateDir: target.stateDir, terminalGuard });
     if (changed.some((group) => !groups.has(group))) {
       fail("Raven returned an unknown changed credential group.");
     }
@@ -2858,14 +2858,14 @@ async function onboardingCommand(args) {
   if (!args.confirm) fail("Credential entry and verification require --confirm after their separate approval.");
   if (args._[0] === "credentials") requireCredentialStore();
   const target = paths(args);
-  return withStateLock(target.stateDir, async () => {
+  return withStateLock(target.stateDir, async (terminalGuard) => {
     const state = readState(target);
     await validateInstalledSnapshot(state);
     const ids = selectedInstalledServers(state, args.servers);
     const invocation = helperInvocation(state);
     const descriptor = helperCapabilities(invocation, ids);
     const progress = readProgress(target.stateDir, state);
-    const context = { state, target, ids, invocation, descriptor, progress };
+    const context = { state, target, ids, invocation, descriptor, progress, terminalGuard };
     if (args._[0] === "credentials") {
       await editInstalledCredentials(args, context);
       return;

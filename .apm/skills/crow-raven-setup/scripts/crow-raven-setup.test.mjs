@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -506,35 +506,164 @@ test("setup state lock excludes concurrent progress writers and generation chang
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test("terminal synchronization waits for a forked launcher and preserves safe error codes",
-  { skip: process.platform !== "win32" }, async () => {
+test("terminal synchronization waits for a forked launcher and preserves safe error codes", async () => {
     const root = mkdtempSync(join(tmpdir(), "crow-terminal-"));
     const outcomePath = (args) => {
       const outer = Buffer.from(args.at(-1), "base64").toString("utf16le");
       const inner = Buffer.from(outer.match(/'-EncodedCommand','([^']+)'/)[1], "base64").toString("utf16le");
-      return inner.match(/'--result-file' '([^']+)'/)[1];
+      return inner.match(/'--result-file' '((?:''|[^'])+)'/)[1].replaceAll("''", "'");
     };
-    const options = { invocation: { command: "node", helper: "helper.mjs" }, servers: ["jarvis"], stateDir: root };
+    const finish = (args, outcome) => {
+      const path = outcomePath(args);
+      if (outcome) writeFileSync(path, JSON.stringify(outcome));
+      writeFileSync(`${path}.finished`, "");
+    };
+    const options = { invocation: { command: "node", helper: "helper.mjs" }, servers: ["jarvis"],
+      stateDir: root, platform: "win32" };
     try {
       await assert.rejects(editInTerminal({ ...options, run(command, args) {
-        writeFileSync(outcomePath(args), JSON.stringify({ schemaVersion: 1, error: "credential-store-changed" }));
+        finish(args, { schemaVersion: 1, error: "credential-store-changed" });
         return { status: 1 };
       } }), /credential-store-changed/);
       await assert.rejects(editInTerminal({ ...options, run(command, args) {
-        writeFileSync(outcomePath(args), JSON.stringify({ schemaVersion: 1,
-          error: "credential-store-busy", detail: "synthetic-private-value" }));
+        finish(args, { schemaVersion: 1,
+          error: "credential-store-busy", detail: "synthetic-private-value" });
         return { status: 1 };
       } }), (error) => /credential-store-busy.*owner.*exited/.test(error.message) &&
         !error.message.includes("synthetic-private-value"));
+      await assert.rejects(editInTerminal({ ...options, run(command, args) {
+        finish(args);
+        return { status: 1 };
+      } }), /helper ended without.*outcome/);
+      await assert.rejects(editInTerminal({ ...options, run() {
+        return { pid: 0, error: Object.assign(new Error("synthetic spawn failure"), { code: "ENOENT" }) };
+      } }), /terminal.*unavailable/);
       const changed = await editInTerminal({ ...options, run(command, args) {
-        setTimeout(() => writeFileSync(outcomePath(args), JSON.stringify({
+        setTimeout(() => finish(args, {
           schemaVersion: 1, status: "saved", groups: ["jarvis"]
-        })), 10);
+        }), 10);
         return { status: 0 };
       } });
       assert.deepEqual(changed, ["jarvis"]);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
+
+test("native terminal wrappers publish completion only after the foreground helper exits", async () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-terminal-wrapper-"));
+  const result = join(root, "credential-result.json");
+  const helper = join(root, "credential helper's fixture.mjs");
+  writeFileSync(helper, `
+    import { existsSync, writeFileSync } from "node:fs";
+    const result = process.argv[process.argv.indexOf("--result-file") + 1];
+    writeFileSync(result, JSON.stringify({ schemaVersion: 1, error: "cancelled" }));
+    setInterval(() => { if (existsSync(result + ".release")) process.exit(17); }, 20);
+  `);
+  const platform = process.platform === "win32" ? "win32" : "darwin";
+  const terminal = terminalInvocation({ command: process.execPath, helper }, ["jarvis"], [], result, platform);
+  let command;
+  let args;
+  if (platform === "win32") {
+    const outer = Buffer.from(terminal.args.at(-1), "base64").toString("utf16le");
+    const inner = outer.match(/'-EncodedCommand','([^']+)'/)[1];
+    command = terminal.command;
+    args = ["-NoProfile", "-NonInteractive", "-EncodedCommand", inner];
+  } else {
+    const prefix = "set setupTab to do script ";
+    const shell = JSON.parse(terminal.args[1].split("\n").find((line) => line.startsWith(prefix)).slice(prefix.length));
+    command = "/bin/sh";
+    args = ["-c", shell];
+  }
+  const child = spawn(command, args, { stdio: "ignore", windowsHide: true });
+  let ended = false;
+  const outcome = new Promise((resolveExit, rejectExit) => {
+    child.once("error", rejectExit);
+    child.once("exit", resolveExit);
+  }).then((code) => { ended = true; return { code }; }, (error) => { ended = true; return { error }; });
+  try {
+    const deadline = Date.now() + 10000;
+    while (!existsSync(result) && !ended && Date.now() < deadline) {
+      await new Promise((resume) => setTimeout(resume, 20));
+    }
+    assert.equal(existsSync(result), true, "The fixture must reach its pre-exit phase.");
+    assert.equal(existsSync(`${result}.finished`), false);
+    writeFileSync(`${result}.release`, "");
+    assert.deepEqual(await outcome, { code: 17 });
+    assert.equal(existsSync(`${result}.finished`), true);
+  } finally {
+    writeFileSync(`${result}.release`, "");
+    await outcome;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("credential terminal ownership survives old deadlines and failed waiters until helper exit", async (t) => {
+  const { withStateLock } = await import("./onboarding.mjs");
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(console, "error", () => {});
+  for (const child of [
+    { status: 0, pid: 123 },
+    { status: null, pid: 123, error: Object.assign(new Error("synthetic waiter timeout"), { code: "ETIMEDOUT" }) },
+    { status: 1, pid: 123 },
+  ]) {
+    const root = mkdtempSync(join(tmpdir(), "crow-terminal-owner-"));
+    let path;
+    let launchOptions;
+    let settled = false;
+    const outcome = withStateLock(root, (terminalGuard) => editInTerminal({
+      invocation: { command: "node", helper: "helper.mjs" }, servers: ["jarvis"], stateDir: root,
+      platform: "win32", terminalGuard,
+      run(command, args, options) {
+        const outer = Buffer.from(args.at(-1), "base64").toString("utf16le");
+        const inner = Buffer.from(outer.match(/'-EncodedCommand','([^']+)'/)[1], "base64").toString("utf16le");
+        path = inner.match(/'--result-file' '((?:''|[^'])+)'/)[1].replaceAll("''", "'");
+        launchOptions = options;
+        return child;
+      },
+    })).then((groups) => { settled = true; return { groups }; },
+      (error) => { settled = true; return { error }; });
+    try {
+      now += 16 * 60 * 1000;
+      await new Promise((resume) => setTimeout(resume, 250));
+      assert.equal(settled, false, "A waiter failure or elapsed time must not release credential ownership.");
+      assert.equal(existsSync(join(root, "setup.lock")), true);
+      writeFileSync(path, JSON.stringify({ schemaVersion: 1, status: "saved", groups: ["jarvis"] }));
+      await new Promise((resume) => setTimeout(resume, 250));
+      assert.equal(settled, false, "An outcome alone does not confirm the helper has exited.");
+      const concurrent = run(["verify", "--confirm", "--state-dir", root]);
+      assert.notEqual(concurrent.status, 0);
+      assert.match(concurrent.stderr, /Another Crow setup operation/);
+      writeFileSync(`${path}.finished`, "");
+      assert.deepEqual(await outcome, { groups: ["jarvis"] });
+      assert.equal(launchOptions.timeout, undefined);
+      assert.equal(existsSync(join(root, "setup.lock")), false);
+      assert.equal(existsSync(path), false);
+      assert.equal(existsSync(`${path}.finished`), false);
+    } finally {
+      if (path && !settled) {
+        writeFileSync(path, JSON.stringify({ schemaVersion: 1, error: "cancelled" }));
+        writeFileSync(`${path}.finished`, "");
+      }
+      await outcome;
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test("an interrupted Crow owner retains its lock until credential helper completion is confirmed", () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-terminal-interrupted-"));
+  try {
+    const finished = join(root, "credential-result-test.json.finished");
+    const exited = spawnSync(process.execPath, ["--input-type=module", "-e",
+      "import { withStateLock } from './onboarding.mjs'; await withStateLock(process.argv[1], guard => { guard.started(process.argv[2]); process.exit(7); });",
+      root, finished], { cwd: fileURLToPath(new URL(".", import.meta.url)), encoding: "utf8" });
+    assert.equal(exited.status, 7, exited.stderr);
+    const lock = join(root, "setup.lock");
+    assert.equal(JSON.parse(readFileSync(lock, "utf8")).pendingCredentialTerminal, finished);
+    assert.match(exited.stderr, /helper.*unconfirmed.*lock.*retained/);
+    assert.notEqual(run(["verify", "--confirm", "--state-dir", root]).status, 0);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 test("client proof is bound to the applied runtime and target, expires, and settles pending probes", () => {
   const root = mkdtempSync(join(tmpdir(), "crow-proof-"));
