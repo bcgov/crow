@@ -83,7 +83,13 @@ function readFragment(fragmentPath) {
   return fragment.mcpServers;
 }
 
-function sameServerDefinition(actual, expected) {
+function sameServerDefinition(actual, expected, client = "copilot") {
+  if (client === "copilot" && actual?.type === "local" &&
+      (!Object.hasOwn(actual, "tools") ||
+       (Array.isArray(actual.tools) && actual.tools.every((tool) => typeof tool === "string")))) {
+    const { type, tools, ...definition } = actual;
+    return isDeepStrictEqual(definition, expected);
+  }
   return isDeepStrictEqual(actual, expected) ||
     isDeepStrictEqual(actual, { type: "stdio", ...expected });
 }
@@ -115,9 +121,9 @@ function previewClientConfig(args) {
   const collisions = [];
   for (const [name, definition] of Object.entries(entries)) {
     if (!Object.hasOwn(existing, name)) added.push(name);
-    else if (sameServerDefinition(existing[name], definition)) unchanged.push(name);
+    else if (sameServerDefinition(existing[name], definition, target.client)) unchanged.push(name);
     else if (Object.hasOwn(args.previousEntries || {}, name) &&
-      sameServerDefinition(existing[name], args.previousEntries[name])) {
+      sameServerDefinition(existing[name], args.previousEntries[name], target.client)) {
       replaced.push(name);
     }
     else collisions.push(name);
@@ -127,7 +133,10 @@ function previewClientConfig(args) {
   }
   const merged = { ...config, [target.key]: { ...existing } };
   for (const name of [...added, ...replaced]) {
-    merged[target.key][name] = entries[name];
+    const previous = existing[name];
+    merged[target.key][name] = target.client === "copilot" && previous?.type === "local"
+      ? { ...entries[name], type: "local", ...(Object.hasOwn(previous, "tools") ? { tools: previous.tools } : {}) }
+      : entries[name];
   }
   const content = `${JSON.stringify(merged, null, 2)}\n`;
   const approvalSha256 = digest(JSON.stringify({

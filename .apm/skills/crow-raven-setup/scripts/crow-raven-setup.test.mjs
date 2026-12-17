@@ -17,7 +17,7 @@ import test from "node:test";
 import { applyClientConfig, previewClientConfig } from "./client-config.mjs";
 import {
   acceptVerification, clientVerifiedServers, editInTerminal, helperCapabilities, installationKey, invokeHelper, readProgress,
-  recordClientProof, retryServers, saveProgress, selectedInstalledServers, terminalInvocation
+  ravenEnvironment, recordClientProof, retryServers, saveProgress, selectedInstalledServers, terminalInvocation
 } from "./onboarding.mjs";
 import {
   checkCrowApmUpdate,
@@ -35,6 +35,7 @@ import {
   persistSuccessfulFreshnessCheck,
   ravenRepositoryUrl,
   releasedServers,
+  runCodebaseWindowsInstaller,
   sha256Tree,
   startupInvocation,
   taskkillTerminationError,
@@ -51,6 +52,63 @@ import {
 const script = fileURLToPath(new URL("./crow-raven-setup.mjs", import.meta.url));
 
 const noManagedUpdateVersions = () => ({ raven: null, codebaseMemory: null });
+
+test("Raven helpers isolate Windows PowerShell module lookup without changing the parent", () => {
+  const environment = { PSModulePath: "incompatible", psmodulepath: "also-incompatible", PATH: "keep",
+    APPROVED_SETTING: "n\u0313-\u14c4-\u00e9-e\u0301-\ud83d\udc26" };
+  assert.deepEqual(ravenEnvironment(environment, "win32"), {
+    PATH: environment.PATH, APPROVED_SETTING: environment.APPROVED_SETTING
+  });
+  assert.equal(ravenEnvironment(environment, "darwin"), environment);
+  assert.equal(ravenEnvironment(environment, "linux"), environment);
+  const before = { ...process.env };
+  invokeHelper({ command: "node", helper: "helper.mjs" }, "check", ["ado"], (_command, _args, options) => {
+    const moduleKeys = Object.keys(options.env || {}).filter((key) => key.toLowerCase() === "psmodulepath");
+    if (process.platform === "win32") assert.deepEqual(moduleKeys, []);
+    else assert.deepEqual(options.env, process.env);
+    assert.equal(options.env?.PATH, process.env.PATH);
+    return { status: 0, stdout: JSON.stringify({ schemaVersion: 1 }) };
+  });
+  assert.deepEqual({ ...process.env }, before);
+});
+
+test("Windows Raven descendants round-trip synthetic DPAPI entries despite a shadowing module",
+  { skip: process.platform !== "win32" }, () => {
+    const root = mkdtempSync(join(tmpdir(), "crow-dpapi-modules-"));
+    const modulePath = join(root, "Microsoft.PowerShell.Security");
+    const helper = join(root, "helper.mjs");
+    const script = "$ErrorActionPreference = 'Stop'; 1..12 | ForEach-Object { " +
+      "$text = 'n' + [char]0x313 + [char]0x14c4 + [char]0xe9 + 'e' + [char]0x301 + $_; " +
+      "$encrypted = ConvertTo-SecureString $text -AsPlainText -Force | ConvertFrom-SecureString; " +
+      "$restored = [PSCredential]::new('synthetic', (ConvertTo-SecureString $encrypted)).GetNetworkCredential().Password; " +
+      "if ($restored -cne $text) { throw 'Synthetic round trip failed' } }; 'ok'";
+    try {
+      mkdirSync(modulePath);
+      writeFileSync(join(modulePath, "Microsoft.PowerShell.Security.psd1"),
+        "@{ RootModule = 'shadow.psm1'; ModuleVersion = '1.0.0'; FunctionsToExport = @('ConvertTo-SecureString','ConvertFrom-SecureString') }");
+      writeFileSync(join(modulePath, "shadow.psm1"), "throw 'Synthetic incompatible module'");
+      writeFileSync(helper, `import { spawnSync } from "node:child_process";
+const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ${JSON.stringify(script)}], { encoding: "utf8", windowsHide: true });
+console.log(JSON.stringify({ schemaVersion: 1, passed: result.status === 0 && result.stdout.trim() === "ok" }));`);
+      const env = { ...ravenEnvironment(), PSModulePath: root };
+      const poisoned = spawnSync(process.execPath, [helper], { env, encoding: "utf8", windowsHide: true });
+      assert.equal(poisoned.status, 0);
+      assert.equal(JSON.parse(poisoned.stdout).passed, false);
+      const check = `import { invokeHelper } from ${JSON.stringify(new URL("./onboarding.mjs", import.meta.url).href)};
+console.log(JSON.stringify(invokeHelper(${JSON.stringify({ command: process.execPath, helper })}, "check", ["ado"])));`;
+      const checked = spawnSync(process.execPath, ["--input-type=module", "-e", check], {
+        env, encoding: "utf8", windowsHide: true
+      });
+      assert.equal(checked.status, 0, checked.stderr);
+      assert.equal(JSON.parse(checked.stdout).passed, true);
+      const fragment = createFragment(root, [{ id: "ado", launcher: "raven-ado" }], root, "bundled-release", false);
+      const launched = spawnSync(process.execPath, [helper], {
+        env: { ...env, ...fragment.mcpServers.ado.env }, encoding: "utf8", windowsHide: true
+      });
+      assert.equal(launched.status, 0);
+      assert.equal(JSON.parse(launched.stdout).passed, true);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 
 test("installation never starts credential-dependent Raven servers", async () => {
   const calls = [];
@@ -538,7 +596,8 @@ test("terminal synchronization waits for a forked launcher and preserves safe er
       await assert.rejects(editInTerminal({ ...options, run() {
         return { pid: 0, error: Object.assign(new Error("synthetic spawn failure"), { code: "ENOENT" }) };
       } }), /terminal.*unavailable/);
-      const changed = await editInTerminal({ ...options, run(command, args) {
+      const changed = await editInTerminal({ ...options, run(command, args, spawnOptions) {
+        assert.deepEqual(spawnOptions.env, ravenEnvironment(process.env, "win32"));
         setTimeout(() => finish(args, {
           schemaVersion: 1, status: "saved", groups: ["jarvis"]
         }), 10);
@@ -858,6 +917,65 @@ test("approved upgrades replace only previous Crow-managed entries and preserve 
   }), /changed since preview/);
 });
 
+test("Copilot upgrades migrated local entries from a prior fragment without widening tools", () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-local-upgrade-"));
+  try {
+    const config = join(root, "mcp-config.json");
+    const ids = ["ado", "sonar", "github", "codebase-memory-mcp"];
+    const previousEntries = Object.fromEntries(ids.map((id) =>
+      [id, { command: "node", args: [join(root, `old-${id}.mjs`)] }]));
+    const managedEntries = Object.fromEntries(ids.map((id) =>
+      [id, { command: "node", args: [join(root, `new-${id}.mjs`)] }]));
+    const tools = [["ado_get_work_item"], [], ["*"], ["search_code"]];
+    const before = {
+      mcpServers: {
+        ...Object.fromEntries(ids.map((id, index) =>
+          [id, { ...previousEntries[id], type: "local", tools: tools[index] }])),
+        other: { command: "other", args: [] }
+      },
+      inputs: [{ id: "n\u0313-\u14c4-\u00e9-e\u0301-\ud83d\udc26" }]
+    };
+    writeFileSync(config, JSON.stringify(before));
+    const args = { client: "copilot", config, managedEntries, previousEntries };
+    const preview = previewClientConfig(args);
+    assert.deepEqual(preview.replaced, ids);
+    assert.deepEqual(JSON.parse(readFileSync(config, "utf8")), before);
+    const applied = applyClientConfig({
+      ...args, confirm: true, "approval-sha256": preview.approvalSha256
+    });
+    assert.deepEqual(JSON.parse(readFileSync(applied.backupPath, "utf8")), before);
+    const after = JSON.parse(readFileSync(config, "utf8"));
+    for (const [index, id] of ids.entries()) {
+      assert.deepEqual(after.mcpServers[id], {
+        ...managedEntries[id], type: "local", tools: tools[index]
+      });
+    }
+    assert.deepEqual(after.inputs, before.inputs);
+    assert.deepEqual(after.mcpServers.other, before.mcpServers.other);
+    assert.deepEqual(previewClientConfig(args).unchanged, ids);
+    const state = { selectedServers: [], codebaseMemory: { installPath: root, entrypointSha256: "a" },
+      managedFragment: { mcpServers: managedEntries } };
+    const progress = { results: {}, clients: { [config]: {
+      installationKey: installationKey(state), entries: managedEntries, proofs: {}
+    } } };
+    recordClientProof(progress, state, config, ["codebase-memory-mcp"]);
+    assert.deepEqual(clientVerifiedServers(progress, state, config), ["codebase-memory-mcp"]);
+
+    for (const change of [
+      { command: "custom" }, { args: ["custom.mjs"] }, { env: { CUSTOM: "override" } },
+      { cwd: root }, { timeout: 5000 }, { type: "http" }, { tools: "*" }, { tools: [1] }
+    ]) {
+      const changed = structuredClone(before);
+      Object.assign(changed.mcpServers.ado, change);
+      writeFileSync(config, JSON.stringify(changed));
+      assert.throws(() => previewClientConfig(args), /collision.*ado/);
+    }
+    writeFileSync(config, JSON.stringify(before));
+    assert.throws(() => previewClientConfig({ ...args, previousEntries: {} }), /collision/);
+    assert.throws(() => previewClientConfig({ ...args, client: "portable" }), /collision/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test("another editor's verified portable mcp.json preserves unrelated settings", () => {
   const fixture = configFixture("portable");
   fixture.config = join(fixture.root, "mcp.json");
@@ -934,7 +1052,7 @@ test("CLI dry-run plans and merges only a temporary client configuration", () =>
   assert.deepEqual(JSON.parse(retry.stdout).unchanged, ["codebase-memory-mcp"]);
 });
 
-test("CLI upgrade and rollback use only verified previous Crow fragments for replacements", () => {
+test("CLI upgrade and rollback adopt migrated local entries from verified prior fragments", () => {
   const root = mkdtempSync(join(tmpdir(), "crow-config-upgrade-"));
   const stateDir = join(root, "state");
   mkdirSync(stateDir);
@@ -947,7 +1065,8 @@ test("CLI upgrade and rollback use only verified previous Crow fragments for rep
     serverCatalog: state.serverCatalog,
     managedFragment: state.managedFragment
   };
-  const oldDefinition = state.managedFragment.mcpServers["codebase-memory-mcp"];
+  const oldDefinition = { ...state.managedFragment.mcpServers["codebase-memory-mcp"],
+    type: "local", tools: ["search_code"] };
   state.previous = oldSnapshot;
   state.codebaseMemory = {
     ...state.codebaseMemory,
@@ -973,7 +1092,7 @@ test("CLI upgrade and rollback use only verified previous Crow fragments for rep
   assert.equal(JSON.parse(upgraded.stdout).applied, true);
   assert.deepEqual(
     JSON.parse(readFileSync(config, "utf8")).mcpServers["codebase-memory-mcp"],
-    state.managedFragment.mcpServers["codebase-memory-mcp"]
+    { ...state.managedFragment.mcpServers["codebase-memory-mcp"], type: "local", tools: ["search_code"] }
   );
 
   const newSnapshot = {
@@ -2388,6 +2507,40 @@ test("status rejects injected managed fragment commands", () => {
   assert.match(result.stderr, /state is malformed|unmanaged paths or fragment commands/);
 });
 
+test("Windows status retains legacy snapshots and validates module-isolated onboarding entries",
+  { skip: process.platform !== "win32" }, () => {
+    const root = mkdtempSync(join(tmpdir(), "crow-module-state-"));
+    try {
+      const state = bundledRavenState(root);
+      state.previous = structuredClone(state);
+      delete state.previous.previous;
+      delete state.previous.managedFragment.mcpServers.jira.env;
+      const config = join(root, "mcp-config.json");
+      const progress = readProgress(root, state);
+      progress.clients[config] = {
+        installationKey: installationKey(state), entries: state.managedFragment.mcpServers, proofs: {}
+      };
+      saveProgress(root, progress);
+      assert.deepEqual(readProgress(root, state).clients, progress.clients);
+      const path = join(root, "state.json");
+      writeFileSync(path, JSON.stringify(state));
+      const current = run(["status", "--state-dir", root]);
+      assert.equal(current.status, 0, current.stderr);
+      delete state.managedFragment.mcpServers.jira.env;
+      writeFileSync(path, JSON.stringify(state));
+      const legacy = run(["status", "--state-dir", root]);
+      assert.equal(legacy.status, 0, legacy.stderr);
+      state.managedFragment.mcpServers.jira.env = { PSModulePath: "custom" };
+      writeFileSync(path, JSON.stringify(state));
+      const modified = run(["status", "--state-dir", root]);
+      assert.notEqual(modified.status, 0);
+      assert.match(modified.stderr, /unmanaged paths or fragment commands/);
+      progress.clients[config].entries.jira.env = { PSModulePath: "", CUSTOM: "override" };
+      saveProgress(root, progress);
+      assert.throws(() => readProgress(root, state), /client-activation state is malformed/);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
 test("status rejects partial state with a documented schema error", () => {
   const stateDir = mkdtempSync(join(tmpdir(), "crow-raven-test-"));
   writeFileSync(join(stateDir, "state.json"), JSON.stringify({
@@ -2456,6 +2609,94 @@ test("plan supports an explicit codebase-memory-only selection", () => {
     assert.match(plan.commands[1].note, /120000ms candidate timeout/);
   }
   assert.match(plan.codebaseMemory.installPath, /0\.11\.0-[0-9a-f-]{36}$/);
+});
+
+test("Windows installer preserves the 0.13.0 upstream timeout and restores legacy timeout adjustments", () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-installer-timeout-"));
+  const packagePath = join(root, "node_modules", "codebase-memory-mcp");
+  const installerPath = join(packagePath, "install.js");
+  mkdirSync(packagePath, { recursive: true });
+  try {
+    for (const [literal, expected] of [["300_000", 300000], ["15_000", 120000], ["300000", 300000]]) {
+      const original = `const CANDIDATE_TIMEOUT_MS = ${literal};\r\n// n\u0313-\u14c4-\u00e9-e\u0301-\ud83d\udc26\r\n`;
+      writeFileSync(installerPath, original);
+      runCodebaseWindowsInstaller(root, (command, args, options) => {
+        assert.equal(command, process.execPath);
+        assert.deepEqual(args, [installerPath]);
+        assert.equal(options.cwd, packagePath);
+        assert.equal(options.shell, false);
+        assert.equal(options.timeout, 600000);
+        const effective = readFileSync(installerPath, "utf8").match(/CANDIDATE_TIMEOUT_MS = ([\d_]+);/)[1];
+        assert.equal(Number(effective.replaceAll("_", "")), expected);
+        return { status: 0 };
+      });
+      assert.equal(readFileSync(installerPath, "utf8"), original);
+      assert.throws(() => runCodebaseWindowsInstaller(root, () => {
+        throw new Error("synthetic process launch failure");
+      }), /synthetic process launch failure/);
+      assert.equal(readFileSync(installerPath, "utf8"), original);
+    }
+    const receipt = join(root, "installer-receipt.json");
+    const executable = `const CANDIDATE_TIMEOUT_MS = 300_000;\nrequire("node:fs").writeFileSync(${JSON.stringify(receipt)}, JSON.stringify({ timeout: CANDIDATE_TIMEOUT_MS }));\n`;
+    writeFileSync(installerPath, executable);
+    runCodebaseWindowsInstaller(root);
+    assert.deepEqual(JSON.parse(readFileSync(receipt, "utf8")), { timeout: 300000 });
+    assert.equal(readFileSync(installerPath, "utf8"), executable);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("Windows installer failures retain original bytes and reject unknown timeout contracts", () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-installer-failure-"));
+  const packagePath = join(root, "node_modules", "codebase-memory-mcp");
+  const installerPath = join(packagePath, "install.js");
+  mkdirSync(packagePath, { recursive: true });
+  try {
+    for (const [literal, result, message] of [
+      ["15_000", "{ status: 7 }", /exited with code 7/],
+      ["15_000", "{ error: { code: 'ETIMEDOUT' } }", /10-minute setup timeout/],
+      ["15_000", "{ error: { code: 'ENOENT', message: 'synthetic missing executable' } }", /synthetic missing executable/],
+      ["getTimeout()", "{ status: 0 }", /unsupported candidate-timeout contract/],
+      ["0", "{ status: 0 }", /unsupported candidate-timeout contract/],
+      ["9007199254740992", "{ status: 0 }", /unsupported candidate-timeout contract/]
+    ]) {
+      const original = `const CANDIDATE_TIMEOUT_MS = ${literal};\n`;
+      writeFileSync(installerPath, original);
+      const code = `import { runCodebaseWindowsInstaller } from ${JSON.stringify(new URL("./crow-raven-setup.mjs", import.meta.url).href)};
+runCodebaseWindowsInstaller(${JSON.stringify(root)}, () => (${result}));`;
+      const child = spawnSync(process.execPath, ["--input-type=module", "-e", code],
+        { encoding: "utf8", windowsHide: true });
+      assert.equal(child.status, 1, child.stderr);
+      assert.match(child.stderr, message);
+      assert.equal(readFileSync(installerPath, "utf8"), original);
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("plan resolves the latest codebase-memory release unless an exact version was requested", () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "crow-memory-resolution-"));
+  try {
+    for (const requested of [null, "0.13.0"]) {
+      const args = ["plan", "--no-raven", "--state-dir", stateDir,
+        ...(requested ? ["--codebase-memory-version", requested] : [])];
+      const code = `import assert from "node:assert/strict";
+let lookups = 0;
+globalThis.fetch = async (url) => {
+  assert.equal(url, "https://registry.npmjs.org/codebase-memory-mcp/latest");
+  lookups++;
+  return { ok: true, json: async () => ({ version: "0.13.1" }) };
+};
+process.argv = [process.execPath, ${JSON.stringify(script)}, ...${JSON.stringify(args)}];
+await import(${JSON.stringify(new URL("./crow-raven-setup.mjs", import.meta.url).href)});
+assert.equal(lookups, ${requested ? 0 : 1});`;
+      const result = spawnSync(process.execPath, ["--input-type=module", "-e", code],
+        { encoding: "utf8", windowsHide: true });
+      assert.equal(result.status, 0, result.stderr);
+      const plan = JSON.parse(result.stdout);
+      const expected = requested || "0.13.1";
+      assert.equal(plan.codebaseMemory.version, expected);
+      assert.ok(plan.commands[0].args.includes(`codebase-memory-mcp@${expected}`));
+    }
+  } finally { rmSync(stateDir, { recursive: true, force: true }); }
 });
 
 test("plan requires an explicit Raven or no-Raven choice", () => {
@@ -2543,7 +2784,10 @@ test("Raven release metadata reconciles reviewed servers and native launchers", 
   writeFileSync(codebaseEntrypoint, "");
   writeFileSync(launcher, "");
   const fragment = createFragment(runtime, selected, codebase, "bundled-release");
-  assert.deepEqual(fragment.mcpServers.jira, { command: launcher, args: [] });
+  assert.deepEqual(fragment.mcpServers.jira, {
+    command: launcher, args: [], ...(process.platform === "win32" ? { env: { PSModulePath: "" } } : {})
+  });
+  assert.equal(Object.hasOwn(fragment.mcpServers["codebase-memory-mcp"], "env"), false);
   const invocation = startupInvocation(launcher, []);
   if (process.platform === "win32") {
     assert.equal(invocation.command, process.env.ComSpec);

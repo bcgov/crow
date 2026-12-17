@@ -70,6 +70,12 @@ Remote-only OAuth setup never enters this flow.
    explicit decision. Never read its contents, infer import completion from
    an exit code alone, or delete it for them. Linux has no import: inject
    needed values through its approved environment workflow.
+   On Windows, Crow isolates Raven helper module lookup from inherited
+   PowerShell 7 paths. A valid DPAPI store must not be reset for a
+   `ConvertTo-SecureString` autoload failure. Retry fresh verification with
+   Crow 1.0.1 before offering credential changes; see the
+   [module lookup compatibility guidance](delivery-and-updates.md#windows-module-lookup-compatibility-in-crow-101)
+   for separately refreshing older MCP client definitions.
 3. Obtain approval for bounded read-only provider verification, then run
    `verify --confirm`. Subsequent repairs use `verify --retry --confirm`;
    successful and protocol-verified pending-client results are reusable for
@@ -132,7 +138,9 @@ Remote-only OAuth setup never enters this flow.
    successful helper probe alone never completes setup.
    Cached proofs count only while each current managed launch definition
    matches both the installation and the recorded applied entry. Equivalent
-   explicit `type: stdio` is accepted; unrelated config edits do not discard
+   explicit `type: stdio` and Copilot's matching migrated `type: local`
+   with string-array `tools` are accepted; tool restrictions are retained
+   during approved upgrades. Unrelated config edits do not discard
    matching proofs. Changed or missing entries remain pending. Missing or
    malformed configuration cannot establish client readiness; unreadable or
    malformed files produce a diagnostic without exposing their contents.

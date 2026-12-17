@@ -79,8 +79,53 @@ Before approval, disclose the
 
 Resolve the exact requested release with `plan --raven-version 0.4.0` and the
 selected server IDs. Keep codebase-memory-mcp version changes explicit in the
-same reviewed plan; an available 0.12.1 update is not permission to install it.
+same reviewed plan; an update notification is not permission to install it.
 Preserve attestation, configuration approval, startup checks, and rollback.
+
+### Windows codebase-memory-mcp installer compatibility
+
+Crow 1.0.1 accepts the numeric candidate-verification timeout used by the
+codebase-memory-mcp 0.13.0 installer instead of requiring the older exact
+15-second declaration. It preserves upstream timeouts at or above two minutes,
+including 0.13.0's five-minute timeout, and temporarily extends shorter legacy
+values to two minutes. Temporary changes are restored even if process launch
+throws; the installer retains a ten-minute overall limit. Unrecognized timeout
+declarations still stop setup rather than bypassing the compatibility check.
+
+This is installer compatibility, not a dependency version pin. New plans
+continue to resolve the registry's latest version unless an exact version is
+requested. Inspect and approve the resolved version before installation.
+Package integrity, startup verification, staged promotion, and the previous
+runtime rollback target remain required. An installer failure activates neither
+staged update. Retry with a newly reviewed plan after updating Crow; do not
+edit the downloaded installer or bypass integrity checks by hand.
+
+### Windows module lookup compatibility in Crow 1.0.1
+
+PowerShell 7 can pass its `PSModulePath` through bundled Raven's Node process
+to Windows PowerShell. That can select an incompatible
+`Microsoft.PowerShell.Security` module and prevent DPAPI cmdlet autoload even
+when the encrypted store is valid. Do not reset or recreate credentials for
+this failure.
+
+Crow removes that variable only from its Windows Raven helper and credential
+terminal child environments. Newly generated Windows Raven MCP definitions
+also set `env.PSModulePath` to an empty string, so Windows PowerShell rebuilds
+its native module path when the client launches Raven. Other environment
+settings, the parent shell, machine/user settings, and attested runtime files
+are unchanged. macOS/Linux launches and codebase-memory-mcp entries are unchanged.
+
+Existing verified snapshots remain valid, including rollback targets. After
+updating Crow, retry fresh `verify --confirm` with the retained installation
+before offering credential repair. To refresh older client launch definitions
+and codebase-memory-mcp together, separately approve a new plan for the same
+selected Raven 0.4.0 servers and the reviewed codebase-memory-mcp version, complete the
+verified software upgrade, then review and approve `config preview` /
+`config apply` and reconnect the affected client servers. This is a dependency
+upgrade, not an authentication retry; never reinstall automatically to repair
+authentication. Rollback restores the retained definitions, so an older Windows
+definition may again need a separately approved upgrade for client-side module
+isolation. Credentials are never rolled back.
 
 ### Invocation checks
 
