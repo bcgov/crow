@@ -2901,6 +2901,14 @@ async function clientProofCommand(args) {
     const preview = previewClientConfig({ ...args, managedEntries: state.managedFragment.mcpServers,
       previousEntries: progress.clients[clientConfigPath(args)]?.entries });
     if (preview.added.length || preview.replaced.length) fail("Apply the current managed entries to this client before recording proof.");
+    const client = progress.clients[preview.configPath];
+    if (client?.client !== undefined && client.client !== preview.client) {
+      fail("Apply the current managed entries with the selected client kind before recording proof.");
+    }
+    if (client && client.client !== preview.client) {
+      client.client = preview.client;
+      client.proofs = {};
+    }
     recordClientProof(progress, state, preview.configPath, ids);
     saveProgress(target.stateDir, progress);
     console.log(JSON.stringify({ recorded: ids, configPath: preview.configPath,
@@ -2935,9 +2943,11 @@ function configCommand(args) {
       : applyClientConfig(options);
     if (action === "apply" && progress) {
       progress.clients[result.configPath] = {
+        client: result.client,
         installationKey: installationKey(state),
         entries: { ...progress.clients[result.configPath]?.entries, ...state.managedFragment.mcpServers },
-        proofs: progress.clients[result.configPath]?.installationKey === installationKey(state)
+        proofs: progress.clients[result.configPath]?.client === result.client &&
+          progress.clients[result.configPath]?.installationKey === installationKey(state)
           ? progress.clients[result.configPath].proofs ?? {} : {}
       };
       saveProgress(target.stateDir, progress);

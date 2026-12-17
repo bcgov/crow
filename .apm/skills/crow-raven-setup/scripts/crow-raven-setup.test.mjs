@@ -54,10 +54,10 @@ const script = fileURLToPath(new URL("./crow-raven-setup.mjs", import.meta.url))
 const noManagedUpdateVersions = () => ({ raven: null, codebaseMemory: null });
 
 test("Raven helpers isolate Windows PowerShell module lookup without changing the parent", () => {
-  const environment = { PSModulePath: "incompatible", psmodulepath: "also-incompatible", PATH: "keep",
+  const environment = { PSModulePath: "incompatible", psmodulepath: "also-incompatible", Path: "keep",
     APPROVED_SETTING: "n\u0313-\u14c4-\u00e9-e\u0301-\ud83d\udc26" };
   assert.deepEqual(ravenEnvironment(environment, "win32"), {
-    PATH: environment.PATH, APPROVED_SETTING: environment.APPROVED_SETTING
+    Path: environment.Path, APPROVED_SETTING: environment.APPROVED_SETTING
   });
   assert.equal(ravenEnvironment(environment, "darwin"), environment);
   assert.equal(ravenEnvironment(environment, "linux"), environment);
@@ -66,7 +66,7 @@ test("Raven helpers isolate Windows PowerShell module lookup without changing th
     const moduleKeys = Object.keys(options.env || {}).filter((key) => key.toLowerCase() === "psmodulepath");
     if (process.platform === "win32") assert.deepEqual(moduleKeys, []);
     else assert.deepEqual(options.env, process.env);
-    assert.equal(options.env?.PATH, process.env.PATH);
+    assert.deepEqual(options.env, ravenEnvironment(before));
     return { status: 0, stdout: JSON.stringify({ schemaVersion: 1 }) };
   });
   assert.deepEqual({ ...process.env }, before);
@@ -518,6 +518,92 @@ test("cached client proofs require matching current managed launch definitions",
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test("cached proofs use the persisted client kind and reject local entries for portable and legacy records", () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-proof-client-"));
+  try {
+    const config = join(root, "mcp-config.json");
+    const state = codebaseOnlyState(root);
+    writeFileSync(join(root, "state.json"), JSON.stringify(state));
+    const ids = ["codebase-memory-mcp"];
+    const definition = state.managedFragment.mcpServers[ids[0]];
+    const options = ["--state-dir", root, "--config", config];
+    for (const client of ["copilot", "portable"]) {
+      writeFileSync(config, JSON.stringify(state.managedFragment));
+      const preview = run(["config", "preview", ...options, "--client", client]);
+      assert.equal(preview.status, 0, preview.stderr);
+      const applied = run(["config", "apply", ...options, "--client", client,
+        "--approval-sha256", JSON.parse(preview.stdout).approvalSha256, "--confirm"]);
+      assert.equal(applied.status, 0, applied.stderr);
+      const progress = readProgress(root, state);
+      assert.equal(progress.clients[config].client, client);
+      assert.deepEqual(progress.clients[config].proofs, {});
+      recordClientProof(progress, state, config, ids);
+      saveProgress(root, progress);
+      const resumed = readProgress(root, state);
+      assert.deepEqual(clientVerifiedServers(resumed, state, config), ids);
+      writeFileSync(config, JSON.stringify({ mcpServers: {
+        [ids[0]]: { ...definition, type: "local", tools: ["search_code"] }
+      } }));
+      assert.deepEqual(clientVerifiedServers(resumed, state, config), client === "copilot" ? ids : []);
+      if (client === "portable") {
+        assert.throws(() => previewClientConfig({
+          client, config, managedEntries: state.managedFragment.mcpServers
+        }), /collision/);
+      }
+      const legacy = structuredClone(resumed);
+      delete legacy.clients[config].client;
+      saveProgress(root, legacy);
+      assert.deepEqual(clientVerifiedServers(readProgress(root, state), state, config), []);
+      writeFileSync(config, JSON.stringify(state.managedFragment));
+      assert.deepEqual(clientVerifiedServers(readProgress(root, state), state, config), ids);
+      saveProgress(root, resumed);
+    }
+    const malformed = readProgress(root, state);
+    malformed.clients[config].client = "unknown";
+    saveProgress(root, malformed);
+    assert.throws(() => readProgress(root, state), /client-activation state is malformed/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("client proof records the explicitly selected kind for legacy ownership and rejects kind changes", () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-proof-kind-"));
+  try {
+    const state = codebaseOnlyState(root);
+    const packagePath = join(state.codebaseMemory.installPath, "node_modules", "codebase-memory-mcp");
+    mkdirSync(packagePath, { recursive: true });
+    writeFileSync(join(packagePath, "bin.js"), "");
+    writeFileSync(join(packagePath, "package.json"), JSON.stringify({
+      name: "codebase-memory-mcp", version: state.codebaseMemory.version
+    }));
+    writeFileSync(join(state.codebaseMemory.installPath, "package-lock.json"), JSON.stringify({
+      packages: { "node_modules/codebase-memory-mcp": {
+        version: state.codebaseMemory.version, integrity: state.codebaseMemory.integrity
+      } }
+    }));
+    state.codebaseMemory.entrypointSha256 = createHash("sha256").update("").digest("hex");
+    writeFileSync(join(root, "state.json"), JSON.stringify(state));
+    const config = join(root, "mcp-config.json");
+    writeFileSync(config, JSON.stringify(state.managedFragment));
+    const progress = readProgress(root, state);
+    progress.clients[config] = {
+      installationKey: installationKey(state), entries: state.managedFragment.mcpServers,
+      proofs: { "codebase-memory-mcp": { status: "verified", checkedAt: "2020-01-01T00:00:00.000Z" } }
+    };
+    saveProgress(root, progress);
+    const options = ["--state-dir", root, "--config", config, "--servers", "codebase-memory-mcp", "--confirm"];
+    const recorded = run(["client-proof", ...options, "--client", "copilot"]);
+    assert.equal(recorded.status, 0, recorded.stderr);
+    const resumed = readProgress(root, state);
+    assert.equal(resumed.clients[config].client, "copilot");
+    assert.deepEqual(clientVerifiedServers(resumed, state, config), ["codebase-memory-mcp"]);
+    const before = readFileSync(join(root, "onboarding.json"), "utf8");
+    const switched = run(["client-proof", ...options, "--client", "portable"]);
+    assert.equal(switched.status, 1, switched.stderr);
+    assert.match(switched.stderr, /selected client kind/);
+    assert.equal(readFileSync(join(root, "onboarding.json"), "utf8"), before);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test("setup state lock excludes concurrent progress writers and generation changes", async () => {
   const root = mkdtempSync(join(tmpdir(), "crow-state-lock-"));
   try {
@@ -956,7 +1042,7 @@ test("Copilot upgrades migrated local entries from a prior fragment without wide
     const state = { selectedServers: [], codebaseMemory: { installPath: root, entrypointSha256: "a" },
       managedFragment: { mcpServers: managedEntries } };
     const progress = { results: {}, clients: { [config]: {
-      installationKey: installationKey(state), entries: managedEntries, proofs: {}
+      client: "copilot", installationKey: installationKey(state), entries: managedEntries, proofs: {}
     } } };
     recordClientProof(progress, state, config, ["codebase-memory-mcp"]);
     assert.deepEqual(clientVerifiedServers(progress, state, config), ["codebase-memory-mcp"]);

@@ -73,6 +73,7 @@ export function readProgress(stateDir, state) {
   }
   for (const [path, client] of Object.entries(progress.clients)) {
     if (resolve(path) !== path || !isRecord(client) || !isRecord(client.entries) ||
+        (client.client !== undefined && !["copilot", "portable"].includes(client.client)) ||
         !/^[a-f0-9]{64}$/.test(client.installationKey ?? "") ||
         Object.entries(client.entries).some(([id, entry]) =>
           !/^[a-z][a-z0-9-]+$/.test(id) || !isRecord(entry) ||
@@ -308,7 +309,9 @@ export function clientVerifiedServers(progress, state, configPath, now = Date.no
     return age >= 0 && age <= 5 * 60 * 1000;
   });
   if (fresh.length === 0) return [];
-  const matching = new Set(matchingClientServers(configPath, state.managedFragment.mcpServers, client.entries));
+  const matching = new Set(matchingClientServers(
+    configPath, state.managedFragment.mcpServers, client.entries, client.client
+  ));
   return fresh.filter(([id]) => matching.has(id)).map(([id]) => id);
 }
 

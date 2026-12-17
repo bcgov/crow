@@ -147,6 +147,13 @@ Remote-only OAuth setup never enters this flow.
    Verification never rewrites the client config. Repair it through the
    separately approved preview/apply flow, then reconnect and repeat the
    affected in-client checks.
+   Applied ownership records include the explicitly selected client kind.
+   Cached proofs apply the migrated `local` allowance only for recorded
+   Copilot clients, never portable clients or older records with no kind.
+   Older records still validate exact or `stdio` entries; separately apply
+   the configuration or record a fresh approved in-client check with the
+   selected client to establish the kind. Changing a recorded kind requires
+   a separately approved apply and clears prior proofs.
 
 ## Verification limits
 

@@ -83,7 +83,7 @@ function readFragment(fragmentPath) {
   return fragment.mcpServers;
 }
 
-function sameServerDefinition(actual, expected, client = "copilot") {
+function sameServerDefinition(actual, expected, client) {
   if (client === "copilot" && actual?.type === "local" &&
       (!Object.hasOwn(actual, "tools") ||
        (Array.isArray(actual.tools) && actual.tools.every((tool) => typeof tool === "string")))) {
@@ -94,7 +94,7 @@ function sameServerDefinition(actual, expected, client = "copilot") {
     isDeepStrictEqual(actual, { type: "stdio", ...expected });
 }
 
-function matchingClientServers(configPath, managedEntries, appliedEntries) {
+function matchingClientServers(configPath, managedEntries, appliedEntries, client) {
   let config;
   try {
     ({ config } = readConfig(configPath, "mcpServers"));
@@ -106,8 +106,8 @@ function matchingClientServers(configPath, managedEntries, appliedEntries) {
   }
   const entries = config.mcpServers ?? {};
   return Object.entries(managedEntries).filter(([id, definition]) =>
-    sameServerDefinition(appliedEntries[id], definition) &&
-    sameServerDefinition(entries[id], definition)).map(([id]) => id);
+    sameServerDefinition(appliedEntries[id], definition, client) &&
+    sameServerDefinition(entries[id], definition, client)).map(([id]) => id);
 }
 
 function previewClientConfig(args) {
