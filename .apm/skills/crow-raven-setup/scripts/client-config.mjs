@@ -13,6 +13,8 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
+class ClientConfigError extends Error {}
+
 function digest(value) {
   return createHash("sha256").update(value).digest("hex");
 }
@@ -37,22 +39,28 @@ function configTarget(args) {
 }
 
 function readConfig(path, key) {
-  if (!existsSync(path)) return { bytes: null, config: { [key]: {} } };
-  if (!lstatSync(path).isFile()) throw new Error(`Configuration is not a regular file: ${path}`);
+  let info;
+  try {
+    info = lstatSync(path);
+  } catch (error) {
+    if (error.code === "ENOENT") return { bytes: null, config: { [key]: {} } };
+    throw error;
+  }
+  if (!info.isFile()) throw new ClientConfigError(`Configuration is not a regular file: ${path}`);
   const bytes = readFileSync(path);
   let config;
   try {
     config = JSON.parse(bytes.toString("utf8"));
   } catch (error) {
-    throw new Error(`MCP configuration is malformed at ${path}: ${error.message}`);
+    throw new ClientConfigError(`MCP configuration is malformed at ${path}: ${error.message}`);
   }
   if (!config || typeof config !== "object" || Array.isArray(config) ||
       (Object.hasOwn(config, key) &&
        (!config[key] || typeof config[key] !== "object" || Array.isArray(config[key])))) {
-    throw new Error(`MCP configuration must have a top-level ${key} object: ${path}`);
+    throw new ClientConfigError(`MCP configuration must have a top-level ${key} object: ${path}`);
   }
   if (Object.hasOwn(config, "servers")) {
-    throw new Error(`MCP configuration at ${path} uses servers, not the selected client's ${key} format.`);
+    throw new ClientConfigError(`MCP configuration at ${path} uses servers, not the selected client's ${key} format.`);
   }
   return { bytes, config };
 }
@@ -75,6 +83,27 @@ function readFragment(fragmentPath) {
   return fragment.mcpServers;
 }
 
+function sameServerDefinition(actual, expected) {
+  return isDeepStrictEqual(actual, expected) ||
+    isDeepStrictEqual(actual, { type: "stdio", ...expected });
+}
+
+function matchingClientServers(configPath, managedEntries, appliedEntries) {
+  let config;
+  try {
+    ({ config } = readConfig(configPath, "mcpServers"));
+  } catch (error) {
+    if (!(error instanceof ClientConfigError) &&
+        !["ENOENT", "EACCES", "EPERM", "EISDIR", "ENOTDIR"].includes(error.code)) throw error;
+    console.error(`WARNING: MCP configuration at ${configPath} cannot be validated; cached client proofs remain pending. Review config preview before retrying.`);
+    return [];
+  }
+  const entries = config.mcpServers ?? {};
+  return Object.entries(managedEntries).filter(([id, definition]) =>
+    sameServerDefinition(appliedEntries[id], definition) &&
+    sameServerDefinition(entries[id], definition)).map(([id]) => id);
+}
+
 function previewClientConfig(args) {
   const target = configTarget(args);
   const entries = args.managedEntries || readFragment(resolve(args.fragment));
@@ -86,11 +115,9 @@ function previewClientConfig(args) {
   const collisions = [];
   for (const [name, definition] of Object.entries(entries)) {
     if (!Object.hasOwn(existing, name)) added.push(name);
-    else if (isDeepStrictEqual(existing[name], definition) ||
-      isDeepStrictEqual(existing[name], { type: "stdio", ...definition })) unchanged.push(name);
+    else if (sameServerDefinition(existing[name], definition)) unchanged.push(name);
     else if (Object.hasOwn(args.previousEntries || {}, name) &&
-      (isDeepStrictEqual(existing[name], args.previousEntries[name]) ||
-       isDeepStrictEqual(existing[name], { type: "stdio", ...args.previousEntries[name] }))) {
+      sameServerDefinition(existing[name], args.previousEntries[name])) {
       replaced.push(name);
     }
     else collisions.push(name);
@@ -187,4 +214,4 @@ function applyClientConfig(args) {
   }
 }
 
-export { applyClientConfig, previewClientConfig };
+export { applyClientConfig, matchingClientServers, previewClientConfig };

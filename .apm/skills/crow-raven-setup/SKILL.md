@@ -11,6 +11,8 @@ back Crow's Raven MCP server and codebase-memory-mcp dependencies.
 ## Context-efficient loading
 
 1. Load [`modules/foundation.md`](modules/foundation.md) for every use.
+   Load [`modules/onboarding.md`](modules/onboarding.md) for local credential
+   entry, recovery, readiness checks, and client activation.
 2. Load [`resources/raven-servers.json`](resources/raven-servers.json) only
    when presenting or validating Raven server choices.
 3. Load [`modules/delivery-and-updates.md`](modules/delivery-and-updates.md)
@@ -79,8 +81,8 @@ workflow; clarify unresolved selection before inspecting state.
 3. Use Raven's attested bundled release by default. Use `--delivery source`
    only as an explicit fallback. Generate the exact setup plan, present its
    SHA-256 digest and effects, and obtain confirmation bound to that unchanged
-   plan. The reviewed local catalog targets Raven 0.3.0; use
-   `modules/delivery-and-updates.md` for the 0.2.0 upgrade requirements.
+   plan. The reviewed local catalog targets Raven 0.4.0; use
+   `modules/delivery-and-updates.md` for the upgrade requirements.
 4. Use `crow-raven-setup.mjs`; do not recreate its installation, version
    resolution, state, or fragment-generation logic in model-authored commands.
    This script manages Raven and codebase-memory-mcp only. The setup agent
@@ -97,10 +99,15 @@ workflow; clarify unresolved selection before inspecting state.
    two-pass legacy migration and immutable-pin behavior. Preview effects and require explicit
    confirmation before installs, selector changes, or removals. Never
    automatically change a user's profile.
-5. When setup adds new servers, point to the verified installed Raven runtime
-   script `scripts/setup-credentials.ps1` (Windows) or
-   `scripts/setup-credentials-mac.mjs` (macOS). If unavailable or on Linux,
-   use Raven's current credential instructions; never collect secrets in chat.
+5. Follow [onboarding](modules/onboarding.md): installation completes before
+   authentication. After separate approval, `credentials --confirm` opens
+   Raven's scoped helper in a user-controlled terminal. `verify --confirm`
+   checks each server; use field-level repair and `verify --retry --confirm`
+   without reinstalling. Older helpers fail the capability gate explicitly.
+   Never request secrets in chat or download a script manually.
+   On Linux, skip credential-store entry and use the approved environment
+   workflow before verification. Legacy files require separately approved
+   native import on Windows/macOS; never read or delete them through Crow.
 6. When Sonar MCP is installed or `sonar` is selected in the current setup,
    use `modules/sonar-scanners.md` to set up or update the generic SonarScanner
    CLI and, when a compatible .NET SDK is available, the .NET/MSBuild scanner.
@@ -127,7 +134,11 @@ workflow; clarify unresolved selection before inspecting state.
    CLI version and tag-resolved commit, the full default set of six skills
    (finding through remediation), and no API-token skills unless the user asks. Declining
    does not block the MCP configuration.
-9. Verify selected servers and, when Sonar MCP is installed or selected,
+9. Verify selected servers through their actual client tools after reconnect
+   or the required restart, then record only actually observed checks with
+   `client-proof` as defined in the onboarding module. Report installed, configured, protocol,
+   authenticated, and client-visible status separately, keeping pending
+   read-only probes explicit. When Sonar MCP is installed or selected,
    scanner versions and client PATH configuration. Verify the .NET scanner
    only when the compatible SDK is available. On every subsequent setup or
    maintenance invocation, check for newer compatible stable scanner releases
@@ -148,6 +159,8 @@ Run `node scripts/crow-raven-setup.mjs help` for the command contract.
 - Sysdig skills are installed only after a separate confirmation; declining
   leaves the MCP configuration intact, and no API token is requested or stored.
 - Setup or maintenance verification succeeds without hidden fallback.
+- Authentication failures retain installed artifacts; pending client checks
+  or a required restart never count as a working client implementation.
 - For local or mixed requests, when Sonar MCP is installed or selected, the generic scanner is verified;
   the .NET/MSBuild scanner is verified when a compatible SDK is available, or
   its missing prerequisite is reported. Unverified MCP visibility is reported.

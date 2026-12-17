@@ -100,15 +100,22 @@ Before merging:
 
 ## Credentials and verification
 
-After adding new servers, verify the installed Raven runtime contains
-`scripts/setup-credentials.ps1` (Windows) or
-`scripts/setup-credentials-mac.mjs` (macOS) and direct the user to that
-interactive script. If unavailable or on Linux, direct them to
-[Raven's current authentication guidance](https://github.com/bcgov/raven#2-configure-authentication).
-Do not request values in chat. For a source build, check the same relative
-path in the installed source runtime rather than assuming a release bundle.
+Installation verifies provenance, files, and codebase-memory startup without
+starting credential-dependent Raven services. It retains the verified runtime
+and helper before authentication. This is installation, not client activation
+or authenticated readiness. Follow [onboarding](onboarding.md) for credential
+entry, per-server repair, client configuration, and final verification.
 
-Verify configuration shape first, then start each selected MCP server long
-enough to establish that it does not exit immediately with a load or
-configuration error. Authentication failures remain failures with actionable
-Raven guidance; do not report setup success around them.
+The reviewed catalog targets published
+[Raven 0.4.0](https://github.com/bcgov/raven/releases/tag/v0.4.0), which includes
+the Raven-owned `scripts/credential-flow.mjs` contract, encrypted-store
+transactions, explicit legacy import, and Linux environment-only configuration.
+Verify the release provenance and exact catalog contracts during installation;
+a version reference alone is not artifact verification.
+
+Capability-check the helper on every selected runtime, including pinned or
+rollback runtimes. Raven 0.3.0 and earlier do not implement scoped onboarding:
+explain the blocker and offer the compatible attested release or a separately
+approved immutable source build. Never download an ad hoc helper, copy
+credential logic into Crow, or silently run the old all-services questionnaire.
+Authentication failures retain installed software.

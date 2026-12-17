@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -15,6 +15,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { applyClientConfig, previewClientConfig } from "./client-config.mjs";
+import {
+  acceptVerification, clientVerifiedServers, editInTerminal, helperCapabilities, installationKey, invokeHelper, readProgress,
+  recordClientProof, retryServers, saveProgress, selectedInstalledServers, terminalInvocation
+} from "./onboarding.mjs";
 import {
   checkCrowApmUpdate,
   checkCrowUpdates,
@@ -37,12 +41,691 @@ import {
   validateReleaseCatalog,
   validateReleaseManifest,
   verifyStartup,
+  verifyPreparedInstallation,
+  credentialSetupResult,
+  editInstalledCredentials,
+  verifyInstalledServers,
   verifyGitHubAuth
 } from "./crow-raven-setup.mjs";
 
 const script = fileURLToPath(new URL("./crow-raven-setup.mjs", import.meta.url));
 
 const noManagedUpdateVersions = () => ({ raven: null, codebaseMemory: null });
+
+test("installation never starts credential-dependent Raven servers", async () => {
+  const calls = [];
+  await verifyPreparedInstallation({ mcpServers: {
+    "codebase-memory-mcp": { command: "memory", args: [] },
+    jarvis: { command: "must-not-start-without-credentials", args: [] }
+  } }, async (name) => { calls.push(name); });
+  assert.deepEqual(calls, ["codebase-memory-mcp"]);
+});
+
+test("credential repair retains installed software and retries only failed or stale servers", () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-onboarding-"));
+  try {
+    const state = { raven: { runtimePath: join(root, "runtime"), runtimeTreeSha256: "a" },
+      codebaseMemory: { installPath: join(root, "memory"), entrypointSha256: "b" },
+      selectedServers: ["github", "jarvis"] };
+    const progress = readProgress(root, state);
+    const now = new Date();
+    acceptVerification(progress, state.selectedServers, { results: {
+      github: { status: "authenticated", protocol: true, content: "must not persist" },
+      jarvis: { status: "unauthorized", protocol: false }
+    } }, now);
+    saveProgress(root, progress);
+    const resumed = readProgress(root, state);
+    assert.deepEqual(retryServers(state, resumed, undefined, true, +now), ["jarvis"]);
+    assert.deepEqual(retryServers(state, resumed, undefined, true, +now + 300001), ["github", "jarvis"]);
+    acceptVerification(resumed, ["jarvis"], { results: { jarvis: { status: "authenticated", protocol: true } } });
+    saveProgress(root, resumed);
+    assert.deepEqual(retryServers(state, readProgress(root, state), undefined, true), []);
+    acceptVerification(resumed, ["github"], {
+      results: { github: { status: "invalid-value", protocol: false } }
+    }, now);
+    saveProgress(root, resumed);
+    assert.deepEqual(retryServers(state, readProgress(root, state), undefined, true), ["github"]);
+    assert.doesNotMatch(readFileSync(join(root, "onboarding.json"), "utf8"), /must not persist/);
+    assert.throws(() => selectedInstalledServers(state, "sonar"), /installed/);
+    assert.throws(() => selectedInstalledServers(state, ""), /installed/);
+    assert.throws(() => acceptVerification(resumed, ["jarvis"], { results: { jarvis: { status: "unknown", protocol: true } } }), /invalid/);
+    const changed = { ...state, raven: { ...state.raven, runtimeTreeSha256: "changed" } };
+    assert.deepEqual(readProgress(root, changed).results, {});
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("helper negotiation rejects old capabilities and never forwards raw failure output", () => {
+  const invocation = { command: "node", helper: "helper.mjs" };
+  assert.throws(() => helperCapabilities(invocation, ["jarvis"], () => ({
+    status: 0, stdout: JSON.stringify({ schemaVersion: 1, actions: [] })
+  })), /does not support/);
+  assert.throws(() => invokeHelper(invocation, "verify", ["jarvis"], () => ({
+    status: 1, stdout: "synthetic-secret-provider-response", stderr: "synthetic-token"
+  })), (error) => !/secret|token/.test(error.message));
+  const terminal = terminalInvocation(invocation, ["jarvis"], ["JARVIS_BASE_URL"], "result.json", "win32");
+  assert.equal(terminal.command, "powershell.exe");
+  const script = Buffer.from(terminal.args.at(-1), "base64").toString("utf16le");
+  assert.match(script, /Start-Process.*-Wait.*-PassThru/);
+  assert.throws(() => terminalInvocation(invocation, ["jarvis"], [], "result.json", "linux",
+    { DISPLAY: ":0", PATH: "/usr/bin" }), /credential-store-unsupported.*environment variables/);
+});
+
+test("Raven's setup errors retain safe recovery guidance without exposing helper details", () => {
+  for (const [code, guidance] of [
+    ["credential-store-missing", /credential entry/],
+    ["credential-store-unreadable", /preserve.*store/i],
+    ["credential-store-busy", /owner.*exited/i],
+    ["credential-store-changed", /retry.*fields/i],
+    ["credential-store-unsupported", /environment variables/],
+    ["legacy-file-unreadable", /legacy file.*not deleted/i],
+    ["invalid-input", /single line.*without saving/i],
+    ["invalid-environment", /environment override.*fresh.*verify --confirm/i],
+  ]) {
+    assert.throws(() => invokeHelper({ command: "node", helper: "helper.mjs" }, "check", ["jarvis"], () => ({
+      status: 1, stdout: JSON.stringify({ schemaVersion: 1, error: code,
+        failedKeys: ["SYNTHETIC_PRIVATE_KEY"], detail: "synthetic-private-value" }),
+    })), (error) => error.message.includes(code) && guidance.test(error.message) &&
+      !/SYNTHETIC_PRIVATE_KEY|synthetic-private-value/.test(error.message));
+  }
+  assert.throws(() => invokeHelper({ command: "node", helper: "helper.mjs" }, "check", ["jarvis"], () => ({
+    status: 1, stdout: JSON.stringify({ schemaVersion: 1, errors: [], environmentKeys: [] }),
+  })), /helper-failed/);
+});
+
+test("environment-only credential entry stops before terminal launch or progress invalidation", async () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-linux-credentials-"));
+  try {
+    const state = { selectedServers: ["jarvis"], codebaseMemory: { installPath: root } };
+    const progress = readProgress(root, state);
+    acceptVerification(progress, ["jarvis"], { results: {
+      jarvis: { status: "authenticated", protocol: true },
+    } });
+    const before = structuredClone(progress);
+    const descriptor = { servers: { jarvis: "jarvis" }, groups: {
+      jarvis: [{ key: "JARVIS_TOKEN", secret: true }],
+    } };
+    await assert.rejects(editInstalledCredentials({}, {
+      state, progress, descriptor, ids: ["jarvis"], invocation: {},
+      target: { stateDir: root }, platform: "linux",
+    }, async () => { throw new Error("terminal must not launch"); }), /credential-store-unsupported/);
+    assert.deepEqual(progress, before);
+    assert.equal(existsSync(join(root, "onboarding.json")), false);
+    const result = credentialSetupResult(state, null, "linux");
+    assert.equal(result.credentialSetup.storage, "environment");
+    assert.equal(result.credentialSetup.script, null);
+    assert.equal(result.next, "verify --confirm");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("an expired token opens scoped repair without --fields and retains unrelated successful checks", async () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-repair-"));
+  try {
+    const state = { selectedServers: ["jarvis", "github"], codebaseMemory: { installPath: root } };
+    const progress = readProgress(root, state);
+    acceptVerification(progress, state.selectedServers, { results: {
+      jarvis: { status: "unauthorized", protocol: true },
+      github: { status: "authenticated", protocol: true }
+    } });
+    const descriptor = { servers: { jarvis: "jarvis", github: "github" }, groups: {
+      jarvis: [{ key: "JARVIS_BASE_URL", secret: false }, { key: "JARVIS_TOKEN", secret: true }],
+      github: [{ key: "GITHUB_TOKEN", secret: true }]
+    } };
+    await assert.rejects(editInstalledCredentials({}, { state, progress, descriptor, invocation: {},
+      ids: state.selectedServers, target: { stateDir: root }, platform: "win32" }, async (options) => {
+      assert.deepEqual(options.fields, ["JARVIS_TOKEN"]);
+      throw new Error("cancelled");
+    }), /cancelled/);
+    assert.equal(readProgress(root, state).results.jarvis.status, "unauthorized");
+    await editInstalledCredentials({}, { state, progress, descriptor, invocation: {},
+      ids: state.selectedServers, target: { stateDir: root }, platform: "win32" }, async (options) => {
+      assert.deepEqual(options.fields, ["JARVIS_TOKEN"]);
+      return ["jarvis"];
+    });
+    const resumed = readProgress(root, state);
+    assert.equal(resumed.results.github.status, "authenticated");
+    assert.equal(resumed.results.jarvis, undefined);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("upgrades verify unchanged selections and offer credential entry only for added servers", () => {
+  const prior = { selectedServers: ["github"] };
+  for (const platform of ["win32", "darwin"]) {
+    const unchanged = credentialSetupResult(prior, prior, platform);
+    assert.equal(unchanged.credentialSetup, null);
+    assert.equal(unchanged.next, "verify --confirm");
+    const added = credentialSetupResult({ selectedServers: ["github", "sonar"] }, prior, platform);
+    assert.equal(added.next, "credentials --servers sonar --confirm");
+    assert.equal(credentialSetupResult(prior, null, platform).next, "credentials --confirm");
+  }
+  assert.equal(credentialSetupResult({ selectedServers: [] }, prior, "win32").next, "config preview");
+});
+
+test("mixed credential repair includes incomplete groups and excludes secret aliases", async () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-mixed-repair-"));
+  try {
+    const state = { selectedServers: ["jenkins", "sonar", "github"], codebaseMemory: { installPath: root } };
+    const descriptor = { servers: { jenkins: "jenkins", sonar: "sonar", github: "github" }, groups: {
+      jenkins: [{ key: "JENKINS_URL", secret: false }, { key: "JENKINS_TOKEN", secret: true },
+        { key: "JENKINS_API_TOKEN", secret: true, aliasFor: "JENKINS_TOKEN" }],
+      sonar: [{ key: "SONARQUBE_URL", secret: false }, { key: "SONARQUBE_TOKEN", secret: true }],
+      github: [{ key: "GITHUB_TOKEN", secret: true }],
+    } };
+    for (const [status, needsEntry] of [
+      [undefined, true], ["needs-credentials", true], ["invalid-url", true], ["invalid-value", true],
+      ["forbidden", false], ["unreachable", false], ["timeout", false], ["provider-error", false],
+    ]) {
+      const progress = readProgress(root, state);
+      progress.results = {
+        jenkins: { status: "unauthorized", protocol: true, checkedAt: new Date().toISOString() },
+        github: { status: "authenticated", protocol: true, checkedAt: new Date().toISOString() },
+        ...(status ? { sonar: { status, protocol: false, checkedAt: new Date().toISOString() } } : {}),
+      };
+      await editInstalledCredentials({}, { state, progress, descriptor, invocation: {},
+        ids: state.selectedServers, target: { stateDir: root }, platform: "win32" }, async (options) => {
+        assert.deepEqual(options.fields, needsEntry
+          ? ["JENKINS_TOKEN", "SONARQUBE_URL", "SONARQUBE_TOKEN"] : ["JENKINS_TOKEN"]);
+        return needsEntry ? ["jenkins", "sonar"] : ["jenkins"];
+      });
+      const saved = readProgress(root, state);
+      assert.equal(saved.results.github.status, "authenticated");
+      if (!needsEntry) assert.equal(saved.results.sonar.status, status);
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("fresh verification clears scoped client proofs and reports readiness for the whole installation", () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-verify-proof-"));
+  try {
+    const config = join(root, "mcp-config.json");
+    const state = { selectedServers: ["jira", "confluence"], codebaseMemory: { installPath: root },
+      managedFragment: { mcpServers: {
+        jira: { command: "node", args: [] }, confluence: { command: "node", args: [] },
+      } } };
+    const progress = readProgress(root, state);
+    const now = new Date();
+    acceptVerification(progress, state.selectedServers, { results: Object.fromEntries(
+      state.selectedServers.map((id) => [id, { status: "auth-pending-client", protocol: true }])) }, now);
+    for (const path of [config, join(root, "other.json")]) {
+      writeFileSync(path, JSON.stringify(state.managedFragment));
+      progress.clients[path] = { installationKey: installationKey(state), entries: state.managedFragment.mcpServers };
+      recordClientProof(progress, state, path, state.selectedServers, now);
+    }
+    const descriptor = { servers: { jira: "atlassian", confluence: "atlassian" }, groups: {
+      atlassian: [{ key: "ATLASSIAN_PASSWORD", secret: true }],
+    } };
+    const context = { state, progress, descriptor, target: { stateDir: root },
+      ids: ["jira"], invocation: { command: "node", helper: "helper.mjs" } };
+    const calls = [];
+    let status = "auth-pending-client";
+    const helper = (command, args) => {
+      calls.push(args[1]);
+      return { status: args[1] === "verify" ? 2 : 0, stdout: JSON.stringify(args[1] === "check"
+        ? { schemaVersion: 1, errors: [], environmentKeys: [] }
+        : { schemaVersion: 1, results: { jira: { status, protocol: true } } }) };
+    };
+    const args = { config, servers: "jira" };
+    const cached = verifyInstalledServers({ ...args, retry: true }, context, helper);
+    assert.equal(cached.ready, true);
+    assert.deepEqual(calls, ["check"]);
+    const fresh = verifyInstalledServers(args, context, helper);
+    assert.equal(fresh.ready, false);
+    assert.equal(fresh.configurationReady, true);
+    assert.deepEqual(fresh.clientVerifiedServers, ["confluence"]);
+    const saved = readProgress(root, state);
+    assert.deepEqual(clientVerifiedServers(saved, state, join(root, "other.json")), ["confluence"]);
+    status = "authenticated";
+    for (const otherStatus of [undefined, "unauthorized"]) {
+      if (otherStatus) acceptVerification(progress, ["confluence"], { results: {
+        confluence: { status: otherStatus, protocol: false },
+      } });
+      else {
+        delete progress.results.confluence;
+        for (const client of Object.values(progress.clients)) delete client.proofs.confluence;
+      }
+      const scoped = verifyInstalledServers(args, context, helper);
+      assert.equal(scoped.ready, false);
+      assert.equal(scoped.configurationReady, false);
+    }
+    recordClientProof(progress, state, config, ["jira"]);
+    assert.throws(() => verifyInstalledServers(args, context, () => {
+      throw new Error("synthetic helper failure");
+    }), /synthetic helper failure/);
+    assert.equal(readProgress(root, state).clients[config].proofs.jira, undefined);
+    assert.equal(readProgress(root, state).results.jira, undefined);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("retry saves check-stage invalidation even when a later provider helper fails", () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-retry-failure-"));
+  try {
+    const config = join(root, "mcp-config.json");
+    const state = { selectedServers: ["jarvis", "github"], codebaseMemory: { installPath: root },
+      managedFragment: { mcpServers: {
+        jarvis: { command: "node", args: [] }, github: { command: "node", args: [] },
+      } } };
+    const progress = readProgress(root, state);
+    const now = new Date();
+    acceptVerification(progress, state.selectedServers, { results: {
+      jarvis: { status: "authenticated", protocol: true }, github: { status: "authenticated", protocol: true },
+    } }, now);
+    progress.clients[config] = { installationKey: installationKey(state), entries: state.managedFragment.mcpServers };
+    recordClientProof(progress, state, config, ["jarvis"], now);
+    progress.results.github.checkedAt = new Date(+now - 300001).toISOString();
+    saveProgress(root, progress);
+    const descriptor = { servers: { jarvis: "jarvis", github: "github" }, groups: {
+      jarvis: [{ key: "JARVIS_TOKEN", secret: true }], github: [{ key: "GITHUB_TOKEN", secret: true }],
+    } };
+    const calls = [];
+    assert.throws(() => verifyInstalledServers({ retry: true, config }, {
+      state, progress, descriptor, target: { stateDir: root }, ids: state.selectedServers,
+      invocation: { command: "node", helper: "helper.mjs" },
+    }, (command, args) => {
+      if (args[1] === "check") return { status: 2, stdout: JSON.stringify({
+        schemaVersion: 1, errors: [{ key: "JARVIS_TOKEN", code: "needs-credentials" }], environmentKeys: [],
+      }) };
+      calls.push(args.at(-1));
+      throw new Error("synthetic provider timeout");
+    }), /synthetic provider timeout/);
+    assert.deepEqual(calls, ["github"]);
+    const saved = readProgress(root, state);
+    assert.equal(saved.results.jarvis.status, "needs-credentials");
+    assert.equal(saved.results.jarvis.protocol, false);
+    assert.deepEqual(clientVerifiedServers(saved, state, config), []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("readiness rejects stale unrequested results and requires fresh proofs for every applied client entry", () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-ready-proof-"));
+  try {
+    const config = join(root, "mcp-config.json");
+    const state = { selectedServers: ["jira", "confluence"], codebaseMemory: { installPath: root },
+      managedFragment: { mcpServers: Object.fromEntries(["jira", "confluence", "codebase-memory-mcp"]
+        .map((id) => [id, { command: "node", args: [] }])) } };
+    const progress = readProgress(root, state);
+    const descriptor = { servers: { jira: "atlassian", confluence: "atlassian" }, groups: {
+      atlassian: [{ key: "ATLASSIAN_PASSWORD", secret: true }],
+    } };
+    const context = { state, progress, descriptor, target: { stateDir: root },
+      ids: ["jira"], invocation: { command: "node", helper: "helper.mjs" } };
+    const calls = [];
+    const helper = (command, args) => {
+      if (args[1] === "check") return { status: 0, stdout: JSON.stringify({
+        schemaVersion: 1, errors: [], environmentKeys: [],
+      }) };
+      calls.push(args.at(-1));
+      return { status: 0, stdout: JSON.stringify({ schemaVersion: 1,
+        results: { jira: { status: "authenticated", protocol: true } } }) };
+    };
+    const args = { config, servers: "jira", retry: true };
+    for (const offset of [-300001, 60000]) {
+      acceptVerification(progress, ["confluence"], { results: {
+        confluence: { status: "authenticated", protocol: true },
+      } }, new Date(Date.now() + offset));
+      const stale = verifyInstalledServers(args, context, helper);
+      assert.equal(stale.configurationReady, false);
+      assert.equal(stale.ready, false);
+    }
+    assert.deepEqual(calls, ["jira"]);
+    acceptVerification(progress, ["confluence"], { results: {
+      confluence: { status: "authenticated", protocol: true },
+    } });
+    const checked = verifyInstalledServers(args, context, helper);
+    assert.equal(checked.configurationReady, true);
+    assert.equal(checked.ready, false);
+    writeFileSync(config, JSON.stringify(state.managedFragment));
+    progress.clients[config] = { installationKey: installationKey(state), entries: state.managedFragment.mcpServers };
+    recordClientProof(progress, state, config, state.selectedServers);
+    assert.equal(verifyInstalledServers(args, context, helper).ready, false);
+    recordClientProof(progress, state, config, ["codebase-memory-mcp"]);
+    assert.equal(verifyInstalledServers(args, context, helper).ready, true);
+    assert.equal(verifyInstalledServers({ ...args, config: join(root, "other.json") }, context, helper).ready, false);
+    progress.clients[config].proofs.jira.checkedAt = new Date(Date.now() - 300001).toISOString();
+    assert.equal(verifyInstalledServers(args, context, helper).ready, false);
+    progress.clients[config].proofs.jira.checkedAt = new Date(Date.now() + 60000).toISOString();
+    assert.equal(verifyInstalledServers(args, context, helper).ready, false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("cached client proofs require matching current managed launch definitions", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-proof-config-"));
+  const diagnostics = [];
+  t.mock.method(console, "error", (message) => diagnostics.push(message));
+  try {
+    const config = join(root, "mcp-config.json");
+    const definitions = {
+      jarvis: { command: "node", args: ["jarvis.mjs"] },
+      "codebase-memory-mcp": { command: "node", args: ["codebase.mjs"] },
+    };
+    const state = { selectedServers: ["jarvis"], codebaseMemory: { installPath: root },
+      managedFragment: { mcpServers: definitions } };
+    const progress = readProgress(root, state);
+    progress.clients[config] = { installationKey: installationKey(state), entries: structuredClone(definitions) };
+    acceptVerification(progress, ["jarvis"], { results: { jarvis: { status: "auth-pending-client", protocol: true } } });
+    writeFileSync(config, JSON.stringify(state.managedFragment));
+    recordClientProof(progress, state, config, Object.keys(definitions));
+    const context = { state, progress, target: { stateDir: root }, ids: ["jarvis"],
+      invocation: { command: "node", helper: "helper.mjs" },
+      descriptor: { servers: { jarvis: "jarvis" }, groups: { jarvis: [{ key: "JARVIS_TOKEN", secret: true }] } } };
+    const verify = () => verifyInstalledServers({ config, retry: true }, context, (command, args) => {
+      assert.equal(args[1], "check", "Fresh protocol results should not cause extra provider probes.");
+      return { status: 0, stdout: JSON.stringify({ schemaVersion: 1, errors: [], environmentKeys: [] }) };
+    });
+    assert.equal(verify().ready, true);
+    const changed = [
+      { ...definitions, jarvis: { ...definitions.jarvis, command: "different-node" } },
+      { ...definitions, jarvis: { ...definitions.jarvis, args: ["different.mjs"] } },
+      { ...definitions, jarvis: { ...definitions.jarvis, env: { EXAMPLE: "synthetic-private-value" } } },
+      { ...definitions, jarvis: { ...definitions.jarvis, cwd: root } },
+      { ...definitions, jarvis: { ...definitions.jarvis, type: "http" } },
+      { "codebase-memory-mcp": definitions["codebase-memory-mcp"] },
+    ];
+    for (const entries of changed) {
+      const bytes = JSON.stringify({ mcpServers: entries });
+      writeFileSync(config, bytes);
+      const result = verify();
+      assert.equal(result.ready, false);
+      assert.deepEqual(result.clientVerifiedServers, ["codebase-memory-mcp"]);
+      assert.equal(readFileSync(config, "utf8"), bytes);
+    }
+    writeFileSync(config, JSON.stringify({ mcpServers: {
+      ...definitions, "codebase-memory-mcp": { ...definitions["codebase-memory-mcp"], args: ["different.mjs"] },
+    } }));
+    const changedCodebase = verify();
+    assert.equal(changedCodebase.ready, false);
+    assert.deepEqual(changedCodebase.clientVerifiedServers, ["jarvis"]);
+    for (const bytes of [
+      '{"secret":"synthetic-private-value",',
+      "[]", '{"mcpServers":[]}', '{"servers":{}}', "{}",
+    ]) {
+      writeFileSync(config, bytes);
+      assert.equal(verify().ready, false);
+      assert.deepEqual(clientVerifiedServers(progress, state, config), []);
+    }
+    assert.ok(diagnostics.some((message) => /configuration.*pending/.test(message)));
+    assert.ok(diagnostics.every((message) => !message.includes("synthetic-private-value")));
+    unlinkSync(config);
+    assert.equal(verify().ready, false);
+    assert.deepEqual(clientVerifiedServers(progress, state, config), []);
+    mkdirSync(config);
+    assert.equal(verify().ready, false);
+    rmSync(config, { recursive: true });
+    for (const jarvis of [definitions.jarvis, { type: "stdio", ...definitions.jarvis }]) {
+      writeFileSync(config, JSON.stringify({ otherSetting: "preserved", mcpServers: {
+        ...definitions, jarvis, unrelated: { type: "http", url: "https://example.invalid/mcp" },
+      } }));
+      assert.equal(verify().ready, true);
+    }
+    progress.clients[config].entries.jarvis.command = "previous-node";
+    assert.equal(verify().ready, false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("setup state lock excludes concurrent progress writers and generation changes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-state-lock-"));
+  try {
+    const state = codebaseOnlyState(root);
+    writeFileSync(join(root, "state.json"), JSON.stringify(state));
+    const planned = run(["plan", "--no-raven", "--codebase-memory-version", "0.11.0", "--state-dir", root]);
+    assert.equal(planned.status, 0, planned.stderr);
+    const plan = JSON.parse(planned.stdout);
+    const lock = join(root, "setup.lock");
+    writeFileSync(lock, JSON.stringify({ pid: process.pid }));
+    for (const command of [
+      ["status"], ["verify", "--confirm"], ["client-proof", "--confirm"],
+      ["config", "preview", "--client", "copilot", "--config", join(root, "mcp-config.json")],
+      ["config", "apply", "--client", "copilot", "--config", join(root, "mcp-config.json"),
+        "--approval-sha256", "0".repeat(64), "--confirm"],
+      ["plan", "--no-raven", "--codebase-memory-version", "0.11.0"],
+      ["setup", "--plan", plan.planPath, "--plan-sha256", plan.planSha256, "--confirm"],
+      ["check"], ["rollback", "--confirm"],
+      ...(process.platform === "win32" || process.platform === "darwin" ? [["credentials", "--confirm"]] : []),
+    ]) {
+      const result = run([...command, "--state-dir", root]);
+      assert.notEqual(result.status, 0, command.join(" "));
+      assert.match(result.stderr, /Another Crow setup operation.*lock/, command.join(" "));
+    }
+    const remote = run(["config", "preview", "--client", "copilot", "--config", join(root, "remote", "mcp-config.json"),
+      "--remote", "sysdig-secure-mcp", "--region", "us1", "--state-dir", root]);
+    assert.equal(remote.status, 0, remote.stderr);
+    unlinkSync(lock);
+    const { withStateLock } = await import("./onboarding.mjs");
+    await assert.rejects(withStateLock(root, async () => {
+      await new Promise((resume) => setImmediate(resume));
+      const concurrent = run(["status", "--state-dir", root]);
+      assert.notEqual(concurrent.status, 0);
+      assert.match(concurrent.stderr, /Another Crow setup operation/);
+      throw new Error("synthetic terminal cancellation");
+    }), /synthetic terminal cancellation/);
+    assert.equal(existsSync(lock), false);
+    const exited = spawnSync(process.execPath, ["--input-type=module", "-e",
+      "import { withStateLock } from './onboarding.mjs'; await withStateLock(process.argv[1], () => process.exit(7));",
+      root], { cwd: fileURLToPath(new URL(".", import.meta.url)), encoding: "utf8" });
+    assert.equal(exited.status, 7, exited.stderr);
+    assert.equal(existsSync(lock), false);
+    assert.equal(run(["status", "--state-dir", root]).status, 0);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("terminal synchronization waits for a forked launcher and preserves safe error codes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "crow-terminal-"));
+    const outcomePath = (args) => {
+      const outer = Buffer.from(args.at(-1), "base64").toString("utf16le");
+      const inner = Buffer.from(outer.match(/'-EncodedCommand','([^']+)'/)[1], "base64").toString("utf16le");
+      return inner.match(/'--result-file' '((?:''|[^'])+)'/)[1].replaceAll("''", "'");
+    };
+    const finish = (args, outcome) => {
+      const path = outcomePath(args);
+      if (outcome) writeFileSync(path, JSON.stringify(outcome));
+      writeFileSync(`${path}.finished`, "");
+    };
+    const options = { invocation: { command: "node", helper: "helper.mjs" }, servers: ["jarvis"],
+      stateDir: root, platform: "win32" };
+    try {
+      await assert.rejects(editInTerminal({ ...options, run(command, args) {
+        finish(args, { schemaVersion: 1, error: "credential-store-changed" });
+        return { status: 1 };
+      } }), /credential-store-changed/);
+      await assert.rejects(editInTerminal({ ...options, run(command, args) {
+        finish(args, { schemaVersion: 1,
+          error: "credential-store-busy", detail: "synthetic-private-value" });
+        return { status: 1 };
+      } }), (error) => /credential-store-busy.*owner.*exited/.test(error.message) &&
+        !error.message.includes("synthetic-private-value"));
+      await assert.rejects(editInTerminal({ ...options, run(command, args) {
+        finish(args);
+        return { status: 1 };
+      } }), /helper ended without.*outcome/);
+      await assert.rejects(editInTerminal({ ...options, run() {
+        return { pid: 0, error: Object.assign(new Error("synthetic spawn failure"), { code: "ENOENT" }) };
+      } }), /terminal.*unavailable/);
+      const changed = await editInTerminal({ ...options, run(command, args) {
+        setTimeout(() => finish(args, {
+          schemaVersion: 1, status: "saved", groups: ["jarvis"]
+        }), 10);
+        return { status: 0 };
+      } });
+      assert.deepEqual(changed, ["jarvis"]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+test("native terminal wrappers publish completion only after the foreground helper exits", async () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-terminal-wrapper-"));
+  const result = join(root, "credential-result.json");
+  const helper = join(root, "credential helper's fixture.mjs");
+  writeFileSync(helper, `
+    import { existsSync, writeFileSync } from "node:fs";
+    const result = process.argv[process.argv.indexOf("--result-file") + 1];
+    writeFileSync(result, JSON.stringify({ schemaVersion: 1, error: "cancelled" }));
+    setInterval(() => { if (existsSync(result + ".release")) process.exit(17); }, 20);
+  `);
+  const platform = process.platform === "win32" ? "win32" : "darwin";
+  const terminal = terminalInvocation({ command: process.execPath, helper }, ["jarvis"], [], result, platform);
+  let command;
+  let args;
+  if (platform === "win32") {
+    const outer = Buffer.from(terminal.args.at(-1), "base64").toString("utf16le");
+    const inner = outer.match(/'-EncodedCommand','([^']+)'/)[1];
+    command = terminal.command;
+    args = ["-NoProfile", "-NonInteractive", "-EncodedCommand", inner];
+  } else {
+    const prefix = "set setupTab to do script ";
+    const shell = JSON.parse(terminal.args[1].split("\n").find((line) => line.startsWith(prefix)).slice(prefix.length));
+    command = "/bin/sh";
+    args = ["-c", shell];
+  }
+  const child = spawn(command, args, { stdio: "ignore", windowsHide: true });
+  let ended = false;
+  const outcome = new Promise((resolveExit, rejectExit) => {
+    child.once("error", rejectExit);
+    child.once("exit", resolveExit);
+  }).then((code) => { ended = true; return { code }; }, (error) => { ended = true; return { error }; });
+  try {
+    const deadline = Date.now() + 10000;
+    while (!existsSync(result) && !ended && Date.now() < deadline) {
+      await new Promise((resume) => setTimeout(resume, 20));
+    }
+    assert.equal(existsSync(result), true, "The fixture must reach its pre-exit phase.");
+    assert.equal(existsSync(`${result}.finished`), false);
+    writeFileSync(`${result}.release`, "");
+    assert.deepEqual(await outcome, { code: 17 });
+    assert.equal(existsSync(`${result}.finished`), true);
+  } finally {
+    writeFileSync(`${result}.release`, "");
+    await outcome;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("credential terminal ownership survives old deadlines and failed waiters until helper exit", async (t) => {
+  const { withStateLock } = await import("./onboarding.mjs");
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(console, "error", () => {});
+  for (const child of [
+    { status: 0, pid: 123 },
+    { status: null, pid: 123, error: Object.assign(new Error("synthetic waiter timeout"), { code: "ETIMEDOUT" }) },
+    { status: 1, pid: 123 },
+  ]) {
+    const root = mkdtempSync(join(tmpdir(), "crow-terminal-owner-"));
+    let path;
+    let launchOptions;
+    let settled = false;
+    const outcome = withStateLock(root, (terminalGuard) => editInTerminal({
+      invocation: { command: "node", helper: "helper.mjs" }, servers: ["jarvis"], stateDir: root,
+      platform: "win32", terminalGuard,
+      run(command, args, options) {
+        const outer = Buffer.from(args.at(-1), "base64").toString("utf16le");
+        const inner = Buffer.from(outer.match(/'-EncodedCommand','([^']+)'/)[1], "base64").toString("utf16le");
+        path = inner.match(/'--result-file' '((?:''|[^'])+)'/)[1].replaceAll("''", "'");
+        launchOptions = options;
+        return child;
+      },
+    })).then((groups) => { settled = true; return { groups }; },
+      (error) => { settled = true; return { error }; });
+    try {
+      now += 16 * 60 * 1000;
+      await new Promise((resume) => setTimeout(resume, 250));
+      assert.equal(settled, false, "A waiter failure or elapsed time must not release credential ownership.");
+      assert.equal(existsSync(join(root, "setup.lock")), true);
+      writeFileSync(path, JSON.stringify({ schemaVersion: 1, status: "saved", groups: ["jarvis"] }));
+      await new Promise((resume) => setTimeout(resume, 250));
+      assert.equal(settled, false, "An outcome alone does not confirm the helper has exited.");
+      const concurrent = run(["verify", "--confirm", "--state-dir", root]);
+      assert.notEqual(concurrent.status, 0);
+      assert.match(concurrent.stderr, /Another Crow setup operation/);
+      writeFileSync(`${path}.finished`, "");
+      assert.deepEqual(await outcome, { groups: ["jarvis"] });
+      assert.equal(launchOptions.timeout, undefined);
+      assert.equal(existsSync(join(root, "setup.lock")), false);
+      assert.equal(existsSync(path), false);
+      assert.equal(existsSync(`${path}.finished`), false);
+    } finally {
+      if (path && !settled) {
+        writeFileSync(path, JSON.stringify({ schemaVersion: 1, error: "cancelled" }));
+        writeFileSync(`${path}.finished`, "");
+      }
+      await outcome;
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test("an interrupted Crow owner retains its lock until credential helper completion is confirmed", () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-terminal-interrupted-"));
+  try {
+    const finished = join(root, "credential-result-test.json.finished");
+    const exited = spawnSync(process.execPath, ["--input-type=module", "-e",
+      "import { withStateLock } from './onboarding.mjs'; await withStateLock(process.argv[1], guard => { guard.started(process.argv[2]); process.exit(7); });",
+      root, finished], { cwd: fileURLToPath(new URL(".", import.meta.url)), encoding: "utf8" });
+    assert.equal(exited.status, 7, exited.stderr);
+    const lock = join(root, "setup.lock");
+    assert.equal(JSON.parse(readFileSync(lock, "utf8")).pendingCredentialTerminal, finished);
+    assert.match(exited.stderr, /helper.*unconfirmed.*lock.*retained/);
+    assert.notEqual(run(["verify", "--confirm", "--state-dir", root]).status, 0);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("client proof is bound to the applied runtime and target, expires, and settles pending probes", () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-proof-"));
+  try {
+    const state = { selectedServers: ["rfcbuddy"], codebaseMemory: { installPath: root },
+      managedFragment: { mcpServers: { rfcbuddy: { command: "node", args: [] } } } };
+    const progress = readProgress(root, state);
+    const config = join(root, "mcp-config.json");
+    writeFileSync(config, JSON.stringify(state.managedFragment));
+    const now = new Date();
+    assert.throws(() => recordClientProof(progress, state, config, ["rfcbuddy"]), /Apply/);
+    progress.clients[config] = { installationKey: installationKey(state), entries: state.managedFragment.mcpServers };
+    assert.throws(() => recordClientProof(progress, state, config, ["rfcbuddy"]), /Verify/);
+    acceptVerification(progress, ["rfcbuddy"], { results: { rfcbuddy: { status: "auth-pending-client", protocol: true } } }, now);
+    assert.throws(() => recordClientProof(progress, state, config, ["rfcbuddy", "rfcbuddy"]), /distinct/);
+    assert.deepEqual(retryServers(state, progress, undefined, true, +now), []);
+    recordClientProof(progress, state, config, ["rfcbuddy"], now);
+    assert.doesNotThrow(() => recordClientProof(structuredClone(progress), state, config, ["rfcbuddy"], new Date(+now + 300000)));
+    assert.throws(() => recordClientProof(progress, state, config, ["rfcbuddy"], new Date(+now + 300001)), /Verify/);
+    assert.throws(() => recordClientProof(progress, state, config, ["rfcbuddy"], new Date(+now - 1)), /Verify/);
+    saveProgress(root, progress);
+    const resumed = readProgress(root, state);
+    assert.deepEqual(clientVerifiedServers(resumed, state, config, +now), ["rfcbuddy"]);
+    assert.deepEqual(clientVerifiedServers(resumed, state, config, +now + 300000), ["rfcbuddy"]);
+    assert.deepEqual(clientVerifiedServers(resumed, state, join(root, "other.json"), +now), []);
+    assert.deepEqual(clientVerifiedServers(resumed, state, config, +now + 300001), []);
+    assert.deepEqual(clientVerifiedServers(resumed, { ...state, selectedServers: [] }, config, +now), []);
+    acceptVerification(resumed, ["rfcbuddy"], { results: { rfcbuddy: { status: "unauthorized", protocol: true } } },
+      new Date(+now + 1));
+    assert.deepEqual(clientVerifiedServers(resumed, state, config, +now + 2), []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("client-applied ownership survives multiple installed generations before the next apply", () => {
+  const root = mkdtempSync(join(tmpdir(), "crow-applied-"));
+  try {
+    const state = codebaseOnlyState(root);
+    const statePath = join(root, "state.json");
+    const config = join(root, "mcp-config.json");
+    mkdirSync(root, { recursive: true });
+    writeFileSync(statePath, JSON.stringify(state));
+    const args = ["config", "preview", "--state-dir", root, "--client", "copilot", "--config", config];
+    let preview = run(args);
+    assert.equal(preview.status, 0, preview.stderr);
+    let applied = run(["config", "apply", ...args.slice(2), "--approval-sha256", JSON.parse(preview.stdout).approvalSha256, "--confirm"]);
+    assert.equal(applied.status, 0, applied.stderr);
+    for (const suffix of ["-second", "-third"]) {
+      const previous = JSON.parse(readFileSync(statePath, "utf8"));
+      const next = { ...previous, previous: { ...previous, previous: undefined },
+        codebaseMemory: { ...previous.codebaseMemory, installPath: previous.codebaseMemory.installPath + suffix } };
+      next.managedFragment = createFragment(null, [], next.codebaseMemory.installPath, next.delivery, false);
+      writeFileSync(statePath, JSON.stringify(next));
+    }
+    preview = run(args);
+    assert.equal(preview.status, 0, preview.stderr);
+    assert.deepEqual(JSON.parse(preview.stdout).replaced, ["codebase-memory-mcp"]);
+    applied = run(["config", "apply", ...args.slice(2), "--approval-sha256", JSON.parse(preview.stdout).approvalSha256, "--confirm"]);
+    assert.equal(applied.status, 0, applied.stderr);
+    const progress = readProgress(root, JSON.parse(readFileSync(statePath, "utf8")));
+    assert.equal(progress.clients[config].installationKey, installationKey(JSON.parse(readFileSync(statePath, "utf8"))));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 function configFixture(client = "copilot") {
   const root = mkdtempSync(join(tmpdir(), "crow-config-fixture-"));
@@ -1877,10 +2560,10 @@ test("Raven release metadata reconciles reviewed servers and native launchers", 
   }
 });
 
-test("Crow's reviewed catalog accepts Raven v0.3.0 release contracts", () => {
+test("Crow's reviewed catalog accepts Raven v0.4.0 release contracts", () => {
   const catalog = JSON.parse(readFileSync(new URL("../resources/raven-servers.json", import.meta.url), "utf8"));
   for (const server of catalog.servers) {
-    assert.equal(server.packageVersion, "0.3.0", server.id);
+    assert.equal(server.packageVersion, "0.4.0", server.id);
   }
 
   const ado = catalog.servers.find((server) => server.id === "ado");
@@ -1891,7 +2574,7 @@ test("Crow's reviewed catalog accepts Raven v0.3.0 release contracts", () => {
       package: "@nrs/ado-mcp",
       launcher: "raven-ado",
       entrypoint: "packages/ado-mcp/dist/index.js",
-      packageVersion: "0.3.0",
+      packageVersion: "0.4.0",
       access: "read-write"
     }]
   };

@@ -26,6 +26,12 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { applyClientConfig, previewClientConfig } from "./client-config.mjs";
+import {
+  acceptVerification, clientVerifiedServers, credentialRepairFields, credentialStorage, editInTerminal,
+  helperCapabilities, helperInvocation, installationKey, invalidateCredentials,
+  invokeHelper, readProgress, recordClientProof, requireCredentialStore, retryServers, saveProgress, selectedInstalledServers,
+  verificationIsFresh, withStateLock
+} from "./onboarding.mjs";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const skillDir = resolve(scriptDir, "..");
@@ -76,7 +82,7 @@ function parseArgs(values) {
       continue;
     }
     const key = value.slice(2);
-    if (["confirm", "force", "no-raven", "sonar", "include-managed"].includes(key)) {
+    if (["confirm", "force", "retry", "no-raven", "sonar", "include-managed"].includes(key)) {
       parsed[key] = true;
       continue;
     }
@@ -2690,13 +2696,9 @@ async function validateInstalledSnapshot(snapshot) {
   }
 }
 
-async function verifyFragment(fragment, runtimePath, servers) {
+async function verifyPreparedInstallation(fragment, startup = verifyStartup) {
   const codebase = fragment.mcpServers["codebase-memory-mcp"];
-  await verifyStartup("codebase-memory-mcp", codebase.command, codebase.args);
-  for (const server of servers) {
-    const entry = fragment.mcpServers[server.id];
-    await verifyStartup(`Raven server '${server.id}'`, entry.command, entry.args, runtimePath);
-  }
+  await startup("codebase-memory-mcp", codebase.command, codebase.args);
 }
 
 function printHelp() {
@@ -2711,6 +2713,10 @@ Commands:
        [--raven-ref main|vX.Y.Z|sha]
        [--codebase-memory-version X.Y.Z] [--state-dir <path>]
   setup --plan <path> --plan-sha256 <digest> --confirm
+  credentials [--servers <installed-id,...>] [--fields <KEY,...>] [--state-dir <path>] --confirm
+  verify [--servers <installed-id,...>] [--retry] [--state-dir <path>] --confirm
+  client-proof --servers <checked-id,...> --client copilot|portable [--config <path>]
+       [--state-dir <path>] --confirm
   config preview --client copilot|portable [--config <path>] [--state-dir <path>]
                  [--remote <id,...> [--region <code>] [--include-managed]]
   config apply --client copilot|portable [--config <path>]
@@ -2729,7 +2735,15 @@ Raven uses verified bundled releases by default. Source builds require the
 explicit --delivery source fallback. Config preview/apply merges only the
 reviewed client configuration: VS Code and Copilot use the same user-level
 mcp-config.json, never profile mcp.json or settings.json. Setup does not
-collect credentials.
+collect credentials. After installation, credentials opens a user-controlled
+terminal for the selected servers; verify reports per-server readiness without
+reinstalling. --retry rechecks only failed or stale results. A compatible
+Raven credential-flow helper is required; no secrets pass through Crow.
+Windows/macOS use Raven's encrypted stores. Linux uses environment variables
+from an approved launcher or secret manager; skip credentials and run verify.
+Legacy .env files are never used automatically. Import through Raven's existing
+platform script only after separate approval in the user's terminal; Crow
+does not import, read, or delete the file.
 Remote servers (hosted HTTP/OAuth endpoints such as sysdig-secure-mcp) need no
 install or setup state: --remote merges only their reviewed catalog entries.
 Add --include-managed to also merge the existing Crow-managed local servers;
@@ -2766,7 +2780,122 @@ function statusCommand(args) {
   }
 
   const state = readState(target);
-  console.log(JSON.stringify({ configured: true, ...state, stateDir: target.stateDir }, null, 2));
+  const progress = readProgress(target.stateDir, state);
+  console.log(JSON.stringify({
+    configured: true, installed: true, ...state, stateDir: target.stateDir,
+    onboarding: progress, clientVerifiedServers: clientVerifiedServers(progress, state, clientConfigPath(args))
+  }, null, 2));
+}
+
+async function editInstalledCredentials(args, { state, target, ids, invocation, descriptor, progress, terminalGuard,
+  platform = process.platform }, edit = editInTerminal) {
+    requireCredentialStore(platform);
+    const fields = credentialRepairFields(ids, progress, descriptor, args.fields?.split(","));
+    const groups = new Set(ids.map((id) => descriptor.servers[id]));
+    if (fields?.some((key) => ![...groups].some((id) =>
+      descriptor.groups[id].some((field) => field.key === key)))) {
+      fail("Credential repair fields must belong to the selected installed servers.");
+    }
+    const affected = fields ? new Set([...groups].filter((id) =>
+      descriptor.groups[id].some((field) => fields.includes(field.key)))) : groups;
+    invalidateCredentials(progress, state, descriptor, affected, true);
+    saveProgress(target.stateDir, progress);
+    const changed = await edit({ invocation, servers: ids, fields, stateDir: target.stateDir, terminalGuard });
+    if (changed.some((group) => !groups.has(group))) {
+      fail("Raven returned an unknown changed credential group.");
+    }
+    invalidateCredentials(progress, state, descriptor, new Set(changed));
+    saveProgress(target.stateDir, progress);
+    console.log(JSON.stringify({ saved: true, servers: ids, next: "verify --retry --confirm", clientVisibility: "unverified" }));
+}
+
+function verifyInstalledServers(args, { state, target, ids, invocation, descriptor, progress }, run = spawnSync) {
+  if (!args.retry) {
+    for (const id of ids) {
+      delete progress.results[id];
+      for (const client of Object.values(progress.clients)) {
+        if (client.proofs) delete client.proofs[id];
+      }
+    }
+    saveProgress(target.stateDir, progress);
+  }
+  const checked = invokeHelper(invocation, "check", ids, run);
+  if (!Array.isArray(checked.errors) || !Array.isArray(checked.environmentKeys)) {
+    fail("Raven returned an invalid credential check.");
+  }
+  // Key names only: values and provider responses never belong in Crow state/output.
+  const knownKeys = new Set(Object.values(descriptor.groups).flatMap((fields) => fields.map((field) => field.key)));
+  if (checked.environmentKeys.some((key) => !knownKeys.has(key)) ||
+      checked.errors.some((entry) => !knownKeys.has(entry.key) ||
+        !["needs-credentials", "invalid-url", "invalid-value"].includes(entry.code))) fail("Raven returned unknown credential-check fields.");
+  const invalid = new Set();
+  for (const id of ids) {
+    const keys = new Set(descriptor.groups[descriptor.servers[id]].map((field) => field.key));
+    const error = checked.errors.find((entry) => keys.has(entry.key));
+    if (error) {
+      acceptVerification(progress, [id], { results: { [id]: { status: error.code, protocol: false } } });
+      invalid.add(id);
+    }
+  }
+  saveProgress(target.stateDir, progress);
+  const pending = retryServers(state, progress, args.servers, args.retry).filter((id) => !invalid.has(id));
+  for (const id of pending) {
+    acceptVerification(progress, [id], invokeHelper(invocation, "verify", [id], run));
+    saveProgress(target.stateDir, progress);
+  }
+  saveProgress(target.stateDir, progress);
+  const now = Date.now();
+  const clientProofs = clientVerifiedServers(progress, state, clientConfigPath(args), now);
+  const configurationReady = state.selectedServers.every((id) =>
+    verificationIsFresh(progress.results[id], now) || clientProofs.includes(id));
+  const complete = configurationReady && Object.keys(state.managedFragment.mcpServers)
+    .every((id) => clientProofs.includes(id));
+  return { results: progress.results, ready: complete, configurationReady,
+    environmentOverrides: checked.environmentKeys, clientVerifiedServers: clientProofs, installationRetained: true };
+}
+
+async function onboardingCommand(args) {
+  if (!args.confirm) fail("Credential entry and verification require --confirm after their separate approval.");
+  if (args._[0] === "credentials") requireCredentialStore();
+  const target = paths(args);
+  return withStateLock(target.stateDir, async (terminalGuard) => {
+    const state = readState(target);
+    await validateInstalledSnapshot(state);
+    const ids = selectedInstalledServers(state, args.servers);
+    const invocation = helperInvocation(state);
+    const descriptor = helperCapabilities(invocation, ids);
+    const progress = readProgress(target.stateDir, state);
+    const context = { state, target, ids, invocation, descriptor, progress, terminalGuard };
+    if (args._[0] === "credentials") {
+      await editInstalledCredentials(args, context);
+      return;
+    }
+    const result = verifyInstalledServers(args, context);
+    console.log(JSON.stringify(result, null, 2));
+    if (!result.ready) process.exitCode = 2;
+  });
+}
+
+function clientConfigPath(args) {
+  return resolve(args.config || join(process.env.COPILOT_HOME || join(homedir(), ".copilot"), "mcp-config.json"));
+}
+
+async function clientProofCommand(args) {
+  if (!args.confirm) fail("Record client proof only after an actual approved authenticated tool operation, using --confirm.");
+  const target = paths(args);
+  return withStateLock(target.stateDir, async () => {
+    const state = readState(target);
+    await validateInstalledSnapshot(state);
+    const ids = args.servers?.split(",") ?? [];
+    const progress = readProgress(target.stateDir, state);
+    const preview = previewClientConfig({ ...args, managedEntries: state.managedFragment.mcpServers,
+      previousEntries: progress.clients[clientConfigPath(args)]?.entries });
+    if (preview.added.length || preview.replaced.length) fail("Apply the current managed entries to this client before recording proof.");
+    recordClientProof(progress, state, preview.configPath, ids);
+    saveProgress(target.stateDir, progress);
+    console.log(JSON.stringify({ recorded: ids, configPath: preview.configPath,
+      clientVerifiedServers: clientVerifiedServers(progress, state, preview.configPath) }));
+  });
 }
 
 function configCommand(args) {
@@ -2782,17 +2911,31 @@ function configCommand(args) {
     remote.map((server) => [server.id, { type: server.transport, url: server.url }])
   );
   if (includeManaged && !existsSync(target.state)) fail("Crow Raven setup is not configured.");
-  const state = includeManaged ? readState(target) : null;
-  const options = {
-    ...args,
-    managedEntries: { ...state?.managedFragment.mcpServers, ...remoteEntries },
-    previousEntries: state?.previous?.managedFragment.mcpServers
+  const configure = () => {
+    const state = includeManaged ? readState(target) : null;
+    const progress = state ? readProgress(target.stateDir, state) : null;
+    const configPath = clientConfigPath(args);
+    const options = {
+      ...args,
+      managedEntries: { ...state?.managedFragment.mcpServers, ...remoteEntries },
+      previousEntries: progress?.clients[configPath]?.entries ?? state?.previous?.managedFragment.mcpServers
+    };
+    const result = action === "preview"
+      ? previewClientConfig(options)
+      : applyClientConfig(options);
+    if (action === "apply" && progress) {
+      progress.clients[result.configPath] = {
+        installationKey: installationKey(state),
+        entries: { ...progress.clients[result.configPath]?.entries, ...state.managedFragment.mcpServers },
+        proofs: progress.clients[result.configPath]?.installationKey === installationKey(state)
+          ? progress.clients[result.configPath].proofs ?? {} : {}
+      };
+      saveProgress(target.stateDir, progress);
+    }
+    const { bytes, content, ...output } = result;
+    console.log(JSON.stringify(output, null, 2));
   };
-  const result = action === "preview"
-    ? previewClientConfig(options)
-    : applyClientConfig(options);
-  const { bytes, content, ...output } = result;
-  console.log(JSON.stringify(output, null, 2));
+  return includeManaged ? withStateLock(target.stateDir, configure) : configure();
 }
 
 function planAssurance(raven) {
@@ -2992,19 +3135,26 @@ function ensureGenerationAvailable(plan, priorState) {
   }
 }
 
-function credentialSetupResult(state, priorState) {
+function credentialSetupResult(state, priorState, platform = process.platform) {
+  const storage = credentialStorage(platform);
   const addedServers = state.selectedServers.filter((id) =>
     !priorState?.selectedServers.includes(id));
-  if (addedServers.length === 0) return { addedServers, credentialSetup: null };
+  const next = !state.selectedServers.length ? "config preview"
+    : storage === "environment" || !addedServers.length ? "verify --confirm"
+    : addedServers.length < state.selectedServers.length
+      ? `credentials --servers ${addedServers.join(",")} --confirm` : "credentials --confirm";
+  if (addedServers.length === 0) return { addedServers, credentialSetup: null, next };
   let credentialScriptName = null;
-  if (process.platform === "win32") credentialScriptName = "setup-credentials.ps1";
-  if (process.platform === "darwin") credentialScriptName = "setup-credentials-mac.mjs";
+  if (platform === "win32") credentialScriptName = "setup-credentials.ps1";
+  if (platform === "darwin") credentialScriptName = "setup-credentials-mac.mjs";
   const candidate = credentialScriptName && state.raven?.runtimePath
     ? join(state.raven.runtimePath, "scripts", credentialScriptName) : null;
   const script = candidate && existsSync(candidate) ? candidate : null;
   return {
     addedServers,
+    next,
     credentialSetup: {
+      storage,
       script,
       documentation: `${ravenRepositoryUrl}#2-configure-authentication`
     }
@@ -3054,117 +3204,124 @@ async function setupCommand(args) {
   if (resolve(target.plan) !== planPath) {
     fail(`Plan must be the managed pending plan at ${target.plan}.`);
   }
-  reconcilePromotion(target);
-  const servers = validatePlannedServers(plan);
-  const codebaseVersion = plan.codebaseMemory.version;
-  const priorState = existsSync(target.state) ? readState(target) : null;
-  ensureGenerationAvailable(plan, priorState);
-
-  const runtimePath = plan.raven?.runtimePath || null;
-  const runtimeStagingPath = runtimePath ? `${runtimePath}.staging-${process.pid}` : null;
-  const codebaseInstallPath = plan.codebaseMemory.installPath;
-  if (runtimePath && existsSync(runtimePath)) {
-    rmSync(runtimePath, { recursive: true, force: true });
-  }
-  if (runtimeStagingPath && existsSync(runtimeStagingPath)) {
-    rmSync(runtimeStagingPath, { recursive: true, force: true });
-  }
-  if (existsSync(codebaseInstallPath)) {
-    rmSync(codebaseInstallPath, { recursive: true, force: true });
-  }
-
-  const codebaseStagingPath = `${codebaseInstallPath}.staging-${process.pid}`;
-  const temporaryPaths = runtimePath ? [
-    `${runtimePath}.extract-${process.pid}`,
-    `${runtimePath}.download-${process.pid}.tar.gz`
-  ] : [];
-  writeJsonAtomic(target.promotion, {
-    schemaVersion: 1,
-    codebaseMemory: {
-      stagingPath: codebaseStagingPath,
-      installPath: codebaseInstallPath
-    },
-    raven: runtimePath ? {
-      stagingPath: runtimeStagingPath,
-      runtimePath
-    } : null,
-    temporaryPaths
-  });
-  let cleanupArmed = true;
-  const cleanupUnpromotedGeneration = () => {
-    if (cleanupArmed && existsSync(target.promotion)) reconcilePromotion(target);
-  };
-  process.once("exit", cleanupUnpromotedGeneration);
-
-  await stageRavenRuntime(plan, target, servers, runtimeStagingPath);
-
-  const codebaseInstall = stageCodebaseMemory(codebaseInstallPath, codebaseVersion);
-  if (codebaseInstall.stagingPath !== codebaseStagingPath) {
-    fail("codebase-memory-mcp staging path differs from the promotion journal.");
-  }
-  const stagingFragment = createFragment(
-    runtimeStagingPath,
-    servers,
-    codebaseInstall.stagingPath,
-    plan.delivery
-  );
-  try {
-    await verifyFragment(stagingFragment, runtimeStagingPath, servers);
-  } catch (error) {
-    fail(error.message);
-  }
-  const runtimeTreeSha256 = runtimeStagingPath
-    ? await sha256Tree(runtimeStagingPath, plan.delivery === "pinned-source")
-    : null;
-
-  const fragment = createFragment(
-    runtimePath,
-    servers,
-    codebaseInstallPath,
-    plan.delivery,
-    false
-  );
-  const now = new Date().toISOString();
-  const state = {
-    schemaVersion: 1,
-    delivery: plan.delivery,
-    raven: plan.raven ? { ...plan.raven, runtimePath, runtimeTreeSha256 } : null,
-    codebaseMemory: {
-      version: codebaseVersion,
-      installPath: codebaseInstallPath,
-      integrity: codebaseInstall.integrity,
-      entrypointSha256: codebaseInstall.entrypointSha256
-    },
-    selectedServers: servers.map((server) => server.id),
-    serverCatalog: plan.serverCatalog,
-    managedFragment: fragment,
-    configuredAt: now,
-    lastCheckedAt: now,
-    previous: priorState ? {
-      delivery: priorState.delivery,
-      raven: priorState.raven,
-      codebaseMemory: priorState.codebaseMemory,
-      selectedServers: priorState.selectedServers,
-      serverCatalog: priorState.serverCatalog,
-      managedFragment: priorState.managedFragment
-    } : null
-  };
-  try {
-    renameSync(codebaseInstall.stagingPath, codebaseInstallPath);
-    if (runtimeStagingPath) renameSync(runtimeStagingPath, runtimePath);
-    writeJsonAtomic(target.state, state, { throwOnError: true });
-    writeJsonAtomic(target.fragment, fragment, { throwOnError: true });
-    rmSync(target.promotion, { force: true });
-    cleanupArmed = false;
-    process.removeListener("exit", cleanupUnpromotedGeneration);
-  } catch (error) {
+  return withStateLock(target.stateDir, async () => {
     reconcilePromotion(target);
-    fail(`Could not promote the verified setup: ${error.message}`);
-  }
-  console.log(JSON.stringify({
-    statePath: target.state, fragmentPath: target.fragment, ...state,
-    ...credentialSetupResult(state, priorState)
-  }, null, 2));
+    const servers = validatePlannedServers(plan);
+    const codebaseVersion = plan.codebaseMemory.version;
+    const priorState = existsSync(target.state) ? readState(target) : null;
+    ensureGenerationAvailable(plan, priorState);
+
+    const runtimePath = plan.raven?.runtimePath || null;
+    const runtimeStagingPath = runtimePath ? `${runtimePath}.staging-${process.pid}` : null;
+    const codebaseInstallPath = plan.codebaseMemory.installPath;
+    if (runtimePath && existsSync(runtimePath)) {
+      rmSync(runtimePath, { recursive: true, force: true });
+    }
+    if (runtimeStagingPath && existsSync(runtimeStagingPath)) {
+      rmSync(runtimeStagingPath, { recursive: true, force: true });
+    }
+    if (existsSync(codebaseInstallPath)) {
+      rmSync(codebaseInstallPath, { recursive: true, force: true });
+    }
+
+    const codebaseStagingPath = `${codebaseInstallPath}.staging-${process.pid}`;
+    const temporaryPaths = runtimePath ? [
+      `${runtimePath}.extract-${process.pid}`,
+      `${runtimePath}.download-${process.pid}.tar.gz`
+    ] : [];
+    writeJsonAtomic(target.promotion, {
+      schemaVersion: 1,
+      codebaseMemory: {
+        stagingPath: codebaseStagingPath,
+        installPath: codebaseInstallPath
+      },
+      raven: runtimePath ? {
+        stagingPath: runtimeStagingPath,
+        runtimePath
+      } : null,
+      temporaryPaths
+    });
+    let cleanupArmed = true;
+    const cleanupUnpromotedGeneration = () => {
+      if (cleanupArmed && existsSync(target.promotion)) reconcilePromotion(target);
+    };
+    process.prependOnceListener("exit", cleanupUnpromotedGeneration);
+
+    try {
+      await stageRavenRuntime(plan, target, servers, runtimeStagingPath);
+
+      const codebaseInstall = stageCodebaseMemory(codebaseInstallPath, codebaseVersion);
+      if (codebaseInstall.stagingPath !== codebaseStagingPath) {
+        fail("codebase-memory-mcp staging path differs from the promotion journal.");
+      }
+      const stagingFragment = createFragment(
+        runtimeStagingPath,
+        servers,
+        codebaseInstall.stagingPath,
+        plan.delivery
+      );
+      try {
+        await verifyPreparedInstallation(stagingFragment);
+      } catch (error) {
+        fail(error.message);
+      }
+      const runtimeTreeSha256 = runtimeStagingPath
+        ? await sha256Tree(runtimeStagingPath, plan.delivery === "pinned-source")
+        : null;
+
+      const fragment = createFragment(
+        runtimePath,
+        servers,
+        codebaseInstallPath,
+        plan.delivery,
+        false
+      );
+      const now = new Date().toISOString();
+      const state = {
+        schemaVersion: 1,
+        delivery: plan.delivery,
+        raven: plan.raven ? { ...plan.raven, runtimePath, runtimeTreeSha256 } : null,
+        codebaseMemory: {
+          version: codebaseVersion,
+          installPath: codebaseInstallPath,
+          integrity: codebaseInstall.integrity,
+          entrypointSha256: codebaseInstall.entrypointSha256
+        },
+        selectedServers: servers.map((server) => server.id),
+        serverCatalog: plan.serverCatalog,
+        managedFragment: fragment,
+        configuredAt: now,
+        lastCheckedAt: now,
+        previous: priorState ? {
+          delivery: priorState.delivery,
+          raven: priorState.raven,
+          codebaseMemory: priorState.codebaseMemory,
+          selectedServers: priorState.selectedServers,
+          serverCatalog: priorState.serverCatalog,
+          managedFragment: priorState.managedFragment
+        } : null
+      };
+      try {
+        renameSync(codebaseInstall.stagingPath, codebaseInstallPath);
+        if (runtimeStagingPath) renameSync(runtimeStagingPath, runtimePath);
+        writeJsonAtomic(target.state, state, { throwOnError: true });
+        writeJsonAtomic(target.fragment, fragment, { throwOnError: true });
+        rmSync(target.promotion, { force: true });
+        cleanupArmed = false;
+      } catch (error) {
+        reconcilePromotion(target);
+        fail(`Could not promote the verified setup: ${error.message}`);
+      }
+      console.log(JSON.stringify({
+        statePath: target.state, fragmentPath: target.fragment, ...state,
+        ...credentialSetupResult(state, priorState),
+        installed: true, authentication: "unverified", clientVisibility: "unverified"
+      }, null, 2));
+    } finally {
+      process.removeListener("exit", cleanupUnpromotedGeneration);
+      cleanupUnpromotedGeneration();
+    }
+  });
 }
 
 async function checkCommand(args) {
@@ -3260,11 +3417,6 @@ async function rollbackCommand(args) {
     if (!fragment.mcpServers[server.id]) fail(`Previous fragment is missing '${server.id}'.`);
   }
   await validateInstalledSnapshot(state.previous);
-  try {
-    await verifyFragment(fragment, state.previous.raven?.runtimePath, servers);
-  } catch (error) {
-    fail(error.message);
-  }
   const current = {
     delivery: state.delivery,
     raven: state.raven,
@@ -3308,6 +3460,10 @@ export {
   validateReleaseCatalog,
   validateReleaseManifest,
   verifyStartup,
+  verifyPreparedInstallation,
+  editInstalledCredentials,
+  credentialSetupResult,
+  verifyInstalledServers,
   verifyGitHubAuth
 };
 
@@ -3317,13 +3473,22 @@ if (import.meta.url === pathToFileURL(resolve(process.argv[1] || "")).href) {
   switch (command) {
     case "help": printHelp(); break;
     case "list": listCommand(args); break;
-    case "status": statusCommand(args); break;
+    case "status": await withStateLock(paths(args).stateDir, () => statusCommand(args)); break;
     case "preflight": preflightCommand(args); break;
-    case "config": configCommand(args); break;
-    case "plan": await planCommand(args); break;
+    case "config": await configCommand(args); break;
+    case "plan": await withStateLock(paths(args).stateDir, () => planCommand(args)); break;
     case "setup": await setupCommand(args); break;
-    case "check": await checkCommand(args); break;
-    case "rollback": await rollbackCommand(args); break;
+    case "credentials":
+    case "verify":
+      try { await onboardingCommand(args); }
+      catch (error) { fail(error.message); }
+      break;
+    case "client-proof":
+      try { await clientProofCommand(args); }
+      catch (error) { fail(error.message); }
+      break;
+    case "check": await withStateLock(paths(args).stateDir, () => checkCommand(args)); break;
+    case "rollback": await withStateLock(paths(args).stateDir, () => rollbackCommand(args)); break;
     case "update-check": await updateCheckCommand(args); break;
     case "update-hook": crowUpdateHookCommand(args); break;
     case "update-hook-event": await updateHookEventCommand(args); break;

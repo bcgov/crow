@@ -122,9 +122,9 @@ workflow below; unresolved selection must be clarified first.
 4. Resolve the Raven suite release (or source ref) and codebase-memory-mcp
    version into a deterministic plan, preview its paths, commands, trust level,
    effects, and SHA-256 digest, and run that unchanged plan only after
-   confirmation. The reviewed local catalog targets Raven 0.3.0; load
+   confirmation. The reviewed local catalog targets Raven 0.4.0; load
    `crow-raven-setup/modules/delivery-and-updates.md` for its upgrade requirements
-   before proposing an update from 0.2.0.
+   before proposing an update from an earlier release.
 5. When Sonar MCP is installed or `sonar` is selected in this setup, prepare a
    separate preview for the generic SonarScanner CLI and, when a compatible
    .NET SDK is present, SonarScanner for .NET (MSBuild). Resolve exact stable
@@ -135,12 +135,21 @@ workflow below; unresolved selection must be clarified first.
    setup script does not manage scanners. Surface command failures explicitly.
    If no compatible .NET SDK is available, report that the MSBuild scanner is
    blocked; do not install the SDK without separate approval.
-6. When newly selected MCP servers are added, direct the user to the
-   installed Raven runtime's `scripts/setup-credentials.ps1` on Windows or
-   `scripts/setup-credentials-mac.mjs` on macOS after verifying that file
-   exists. On Linux or if the script is unavailable, refer to Raven's
-   current credential documentation; never guess a command. Never request
-   or echo credential values.
+6. Own credential entry and repair using
+   [resumable onboarding](../skills/crow-raven-setup/modules/onboarding.md).
+   Installation must finish without service credentials before this phase.
+   After separate approval, run `credentials --confirm` to open Raven's
+   capability-checked scoped helper in a user-controlled terminal and wait
+   for it. Never read or relay its secret input. Obtain read-only provider
+   verification approval, then use `verify --confirm`; repair only failing
+   fields and use `verify --retry --confirm`, never reinstall for a token or
+   URL correction. Retain prior confirmations and installed artifacts across
+   pauses. Stop explicitly if a compatible helper or terminal is unavailable;
+   never substitute a manual download or an all-services questionnaire.
+   On Linux, skip credential entry and supply settings through an approved
+   environment launcher or secret manager. For legacy-file migration and
+   store-lock recovery, follow the onboarding module; never read plaintext
+   credentials, duplicate Raven's importer, or delete the legacy file.
 7. Determine the actual client and active configuration. VS Code Copilot
    sessions and Copilot CLI share the user-level `$COPILOT_HOME/mcp-config.json`
    (`~/.copilot/mcp-config.json` by default); use `--client copilot`. If VS Code
@@ -173,7 +182,15 @@ workflow below; unresolved selection must be clarified first.
    unless the user asks. Never request, display, or store the Sysdig API token.
    Declining does not block or undo the MCP configuration.
 9. Verify each selected executable path, the pinned codebase-memory command,
-   and the selected servers' MCP startup behavior. When Sonar MCP is installed
+   and each server's protocol and authenticated readiness using the onboarding
+   module. Reconnect affected client servers or request the required restart
+   once, then use actual client tools for a safe read-only operation.
+   Record only observed successes with `client-proof` using the active config
+   target, so client-bound checks survive a session restart without fabricated
+   provider evidence.
+   Do not treat process survival or tool discovery as authentication.
+   Report a server without a safe read-only probe as pending, not passed.
+   When Sonar MCP is installed
    or selected, verify `sonar-scanner --version`. When a compatible .NET SDK
    is available, verify the exact MSBuild scanner version with
    `dotnet tool list --global` and confirm it starts by running
@@ -225,7 +242,9 @@ workflow below; unresolved selection must be clarified first.
   verified by the merged client entry; the user is told to sign in through the
   client's OAuth flow. No unrelated local state or hooks were inspected or
   modified, and the selected Sysdig region and endpoint were reported.
-- Locally selected servers and codebase-memory-mcp pass startup verification.
+- Codebase-memory-mcp passes startup verification. Locally selected Raven
+  servers have explicit protocol, authentication, and actual client-visibility
+  results; a pending check or restart never counts as completed setup.
 - For local or mixed requests, when Sonar MCP is installed or selected, the generic scanner is verified;
   the MSBuild scanner is verified when a compatible .NET SDK is available, or
   its missing prerequisite is reported. Report MCP visibility as unverified

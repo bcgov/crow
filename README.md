@@ -49,7 +49,7 @@ than copying Crow into every project.
 For an exact, reproducible install of this release, use:
 
 ```powershell
-apm install bcgov/crow#v0.22.0 --global --target copilot
+apm install bcgov/crow#v1.0.0 --global --target copilot
 ```
 
 ### Updating an installation
@@ -61,7 +61,7 @@ apm update --global --target copilot
 ```
 
 For Crow installed from `#stable`, this picks up the latest published stable
-release. An exact version tag such as `#v0.22.0` remains pinned to that release;
+release. An exact version tag such as `#v1.0.0` remains pinned to that release;
 to follow future releases, install the full package from `#stable` above once.
 APM refreshes the resolved commit in the global lockfile; do not edit it
 manually.
@@ -72,7 +72,6 @@ are being replaced by compatibility wrappers for the complete package.
 While either legacy selector remains, run two native updates:
 
 ```powershell
-apm update --global --target copilot
 apm update --global --target copilot
 ```
 
@@ -135,9 +134,20 @@ preview and approval it can merge the selected servers into Copilot Global's
 old profile entries there; Crow does not write `mcp.json` or `settings.json`.
 The merge preserves existing entries and backs up changed files.
 For other editors, use the portable configuration only when the editor
-supports its schema; otherwise follow its native MCP setup flow. Setup never
-collects credentials. When new servers are added, it points to Raven's
-installed Windows or macOS credential setup script if available. When
+supports its schema; otherwise follow its native MCP setup flow. Installation
+finishes without service credentials. After separate approval, setup opens
+Raven's scoped credential helper in your own terminal, checks each server,
+and repairs failed fields without reinstalling. Secrets never enter the
+agent conversation. The reviewed catalog targets
+[Raven 0.4.0](https://github.com/bcgov/raven/releases/tag/v0.4.0), which includes
+the scoped helper. Older incompatible runtimes are explicitly blocked rather
+than given unsupported flags.
+Windows and macOS use Raven's encrypted stores; Linux uses an approved
+environment launcher or secret manager and skips credential entry. Legacy
+`.env` files are never read automatically: any native import requires a
+separate decision in your terminal, and Crow does not read or delete the file.
+Client reconnect and actual tool verification remain separate completion
+gates. When
 Sonar MCP is already configured (`sonar` in the Raven catalog or
 `sonar-mcp`) or selected during setup, it also sets up the local SonarScanner
 CLI and .NET/MSBuild scanner when a compatible .NET SDK is available, checks official
@@ -312,7 +322,7 @@ apm install
 apm pack --archive --output build
 ```
 
-The resulting archive is `build/bcgov-crow-0.22.0.zip`. See
+The resulting archive is `build/bcgov-crow-1.0.0.zip`. See
 [crow-release](.apm/skills/crow-release/SKILL.md) for release gates and
 [crow-agent-skill-authoring](.apm/skills/crow-agent-skill-authoring/SKILL.md)
 for the asset authoring workflow.
