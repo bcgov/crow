@@ -66,7 +66,7 @@ test("Raven helpers isolate Windows PowerShell module lookup without changing th
     const moduleKeys = Object.keys(options.env || {}).filter((key) => key.toLowerCase() === "psmodulepath");
     if (process.platform === "win32") assert.deepEqual(moduleKeys, []);
     else assert.deepEqual(options.env, process.env);
-    assert.deepEqual(options.env, ravenEnvironment(before));
+    assert.deepEqual({ ...options.env }, ravenEnvironment(before));
     return { status: 0, stdout: JSON.stringify({ schemaVersion: 1 }) };
   });
   assert.deepEqual({ ...process.env }, before);
