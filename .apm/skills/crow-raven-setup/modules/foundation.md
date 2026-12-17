@@ -32,6 +32,9 @@ codebase-memory-mcp is a Crow prerequisite and is installed independently of
 the optional Raven selection. Install it in an isolated, versioned user-local
 directory and launch that exact installation; do not use `latest` or an
 unpinned `npx` command in persisted client configuration.
+Plans resolve the latest codebase-memory-mcp version unless the user requests
+an exact `--codebase-memory-version`. The resolved version is fixed in the
+reviewed plan and persisted launch entry; update notifications never install it.
 
 ## State and configuration
 
@@ -57,6 +60,13 @@ default) with `mcpServers` and `--client copilot`. VS Code may migrate old
 profile entries to the global file; let that migration complete before
 previewing. Already migrated matching entries should be verified, not
 duplicated. Do not write profile `mcp.json` or VS Code `settings.json`.
+Copilot's migrated `type: local` definitions may include a string-array `tools`
+selection. Crow accepts those client fields only when every remaining field
+exactly matches the current or verified prior managed definition, including
+command, arguments, and any environment overrides. Approved replacement
+preserves the local type and tool selection, including an empty selection;
+custom commands, arguments, environment, or other fields remain collisions.
+This migration allowance does not apply to portable clients.
 For other editors, verify the editor's config path and schema; use the
 portable `mcpServers` option only if supported (even when that editor calls its
 file `mcp.json`), otherwise use the editor's

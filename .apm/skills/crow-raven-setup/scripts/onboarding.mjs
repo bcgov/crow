@@ -34,6 +34,12 @@ export function credentialStorage(platform = process.platform) {
   return platform === "win32" ? "dpapi" : platform === "darwin" ? "keychain" : "environment";
 }
 
+export function ravenEnvironment(env = process.env, platform = process.platform) {
+  if (platform !== "win32") return env;
+  // Windows PowerShell must rebuild its inbox module path, not inherit PowerShell 7 modules.
+  return Object.fromEntries(Object.entries(env).filter(([key]) => key.toLowerCase() !== "psmodulepath"));
+}
+
 function helperFailure(value) {
   const code = helperErrors.has(value) ? value : "helper-failed";
   return new Error(`Raven credential helper: ${code}. ${recoveryGuidance[code] ?? ""} Installation was retained.`);
@@ -67,10 +73,13 @@ export function readProgress(stateDir, state) {
   }
   for (const [path, client] of Object.entries(progress.clients)) {
     if (resolve(path) !== path || !isRecord(client) || !isRecord(client.entries) ||
+        (client.client !== undefined && !["copilot", "portable"].includes(client.client)) ||
         !/^[a-f0-9]{64}$/.test(client.installationKey ?? "") ||
         Object.entries(client.entries).some(([id, entry]) =>
           !/^[a-z][a-z0-9-]+$/.test(id) || !isRecord(entry) ||
-          Object.keys(entry).length !== 2 ||
+          Object.keys(entry).some((key) => !["command", "args", "env"].includes(key)) ||
+          (Object.hasOwn(entry, "env") && (process.platform !== "win32" || id === "codebase-memory-mcp" ||
+            !isRecord(entry.env) || Object.keys(entry.env).length !== 1 || entry.env.PSModulePath !== "")) ||
           typeof entry.command !== "string" || !Array.isArray(entry.args) ||
           entry.args.some((arg) => typeof arg !== "string"))) {
       throw new Error("Crow client-activation state is malformed in onboarding.json.");
@@ -161,6 +170,7 @@ export function invokeHelper(invocation, action, servers, run = spawnSync) {
   const args = [invocation.helper, action, ...(servers ? ["--servers", servers.join(",")] : [])];
   const result = run(invocation.command, args, {
     encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true,
+    env: ravenEnvironment(),
     timeout: action === "verify" ? Math.max(60000, servers.length * 60000) : 45000,
     maxBuffer: 1024 * 1024,
   });
@@ -222,6 +232,7 @@ export async function editInTerminal({ invocation, servers, fields, stateDir, ru
   try {
     const child = run(terminal.command, terminal.args, {
       stdio: "ignore", windowsHide: true,
+      env: ravenEnvironment(process.env, platform),
     });
     if (child.error && child.pid === 0) {
       helperEnded = true;
@@ -298,7 +309,9 @@ export function clientVerifiedServers(progress, state, configPath, now = Date.no
     return age >= 0 && age <= 5 * 60 * 1000;
   });
   if (fresh.length === 0) return [];
-  const matching = new Set(matchingClientServers(configPath, state.managedFragment.mcpServers, client.entries));
+  const matching = new Set(matchingClientServers(
+    configPath, state.managedFragment.mcpServers, client.entries, client.client
+  ));
   return fresh.filter(([id]) => matching.has(id)).map(([id]) => id);
 }
 

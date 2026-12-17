@@ -60,7 +60,7 @@ const updateReleaseVersionPattern =
 const startupGraceMs = 5000;
 const startupStopMs = 2000;
 const networkTimeoutMs = 10000;
-const codebaseWindowsCandidateTimeoutMs = 120000;
+const codebaseWindowsMinimumCandidateTimeoutMs = 120000;
 const ravenPlatform = `${process.platform}-${process.arch}`;
 
 function fail(message, code = 1) {
@@ -1825,13 +1825,7 @@ function readState(target) {
     const codebasePrefix = `${snapshot.codebaseMemory.version}-`;
     const runtimePathIsManaged = !snapshot.raven ||
       resolve(dirname(snapshot.raven.runtimePath)) === resolve(target.versions);
-    const expectedFragment = createFragment(
-      snapshot.raven?.runtimePath || null,
-      snapshot.serverCatalog.servers,
-      snapshot.codebaseMemory.installPath,
-      snapshot.delivery,
-      false
-    );
+    const expectedFragment = installedFragment(snapshot, false);
     if (resolve(dirname(snapshot.codebaseMemory.installPath)) !== resolve(target.codebaseMemory) ||
         !codebaseName.startsWith(codebasePrefix) ||
         !runtimePathIsManaged ||
@@ -2231,8 +2225,23 @@ function createFragment(
       if (validatePaths && !existsSync(entrypoint)) fail(`Built entrypoint is missing: ${entrypoint}`);
       mcpServers[server.id] = { command: process.execPath, args: [entrypoint] };
     }
+    if (process.platform === "win32") mcpServers[server.id].env = { PSModulePath: "" };
   }
   return { mcpServers };
+}
+
+function installedFragment(snapshot, validatePaths = true) {
+  const fragment = createFragment(
+    snapshot.raven?.runtimePath || null, snapshot.serverCatalog.servers,
+    snapshot.codebaseMemory.installPath, snapshot.delivery, validatePaths
+  );
+  // Retained pre-1.0.1 snapshots remain valid rollback targets without rewriting their commands.
+  if (process.platform === "win32") {
+    for (const id of snapshot.selectedServers) {
+      if (!Object.hasOwn(snapshot.managedFragment.mcpServers[id], "env")) delete fragment.mcpServers[id].env;
+    }
+  }
+  return fragment;
 }
 
 function startupInvocation(command, args) {
@@ -2365,28 +2374,34 @@ function codebaseInstallArgs(stagingPath, version) {
   ];
 }
 
-function runCodebaseWindowsInstaller(stagingPath) {
+function runCodebaseWindowsInstaller(stagingPath, runInstaller = spawnSync) {
   const packagePath = join(stagingPath, "node_modules", "codebase-memory-mcp");
   const installerPath = join(packagePath, "install.js");
-  const original = readFileSync(installerPath, "utf8");
-  const timeoutDeclaration = "const CANDIDATE_TIMEOUT_MS = 15_000;";
-  if (!original.includes(timeoutDeclaration)) {
+  const originalBytes = readFileSync(installerPath);
+  const original = originalBytes.toString("utf8");
+  const timeoutDeclaration = original.match(/^const CANDIDATE_TIMEOUT_MS = (\d+(?:_\d+)*);(?=\r?$)/m);
+  const upstreamTimeoutMs = Number(timeoutDeclaration?.[1]?.replaceAll("_", ""));
+  if (!Number.isSafeInteger(upstreamTimeoutMs) || upstreamTimeoutMs <= 0) {
     fail("codebase-memory-mcp Windows installer has an unsupported candidate-timeout contract.");
   }
-  const adjusted = original.replace(
-    timeoutDeclaration,
-    `const CANDIDATE_TIMEOUT_MS = ${codebaseWindowsCandidateTimeoutMs};`
-  );
-  writeFileSync(installerPath, adjusted, "utf8");
-  const result = spawnSync(process.execPath, [installerPath], {
-    cwd: packagePath,
-    encoding: "utf8",
-    stdio: "inherit",
-    shell: false,
-    timeout: 10 * 60 * 1000,
-    windowsHide: true
-  });
-  writeFileSync(installerPath, original, "utf8");
+  const adjusted = upstreamTimeoutMs < codebaseWindowsMinimumCandidateTimeoutMs
+    ? original.replace(timeoutDeclaration[0],
+      `const CANDIDATE_TIMEOUT_MS = ${codebaseWindowsMinimumCandidateTimeoutMs};`)
+    : original;
+  if (adjusted !== original) writeFileSync(installerPath, adjusted, "utf8");
+  let result;
+  try {
+    result = runInstaller(process.execPath, [installerPath], {
+      cwd: packagePath,
+      encoding: "utf8",
+      stdio: "inherit",
+      shell: false,
+      timeout: 10 * 60 * 1000,
+      windowsHide: true
+    });
+  } finally {
+    if (adjusted !== original) writeFileSync(installerPath, originalBytes);
+  }
   if (result.error?.code === "ETIMEDOUT") {
     fail("codebase-memory-mcp Windows installer exceeded the 10-minute setup timeout.");
   }
@@ -2685,12 +2700,7 @@ async function validateInstalledSnapshot(snapshot) {
     }
     validateUpstreamConfig(snapshot.raven.runtimePath, servers);
   }
-  const fragment = createFragment(
-    snapshot.raven?.runtimePath || null,
-    servers,
-    snapshot.codebaseMemory.installPath,
-    snapshot.delivery
-  );
+  const fragment = installedFragment(snapshot);
   if (JSON.stringify(fragment) !== JSON.stringify(snapshot.managedFragment)) {
     fail("Crow's managed fragment differs from its recorded installed paths.");
   }
@@ -2891,6 +2901,14 @@ async function clientProofCommand(args) {
     const preview = previewClientConfig({ ...args, managedEntries: state.managedFragment.mcpServers,
       previousEntries: progress.clients[clientConfigPath(args)]?.entries });
     if (preview.added.length || preview.replaced.length) fail("Apply the current managed entries to this client before recording proof.");
+    const client = progress.clients[preview.configPath];
+    if (client?.client !== undefined && client.client !== preview.client) {
+      fail("Apply the current managed entries with the selected client kind before recording proof.");
+    }
+    if (client && client.client !== preview.client) {
+      client.client = preview.client;
+      client.proofs = {};
+    }
     recordClientProof(progress, state, preview.configPath, ids);
     saveProgress(target.stateDir, progress);
     console.log(JSON.stringify({ recorded: ids, configPath: preview.configPath,
@@ -2925,9 +2943,11 @@ function configCommand(args) {
       : applyClientConfig(options);
     if (action === "apply" && progress) {
       progress.clients[result.configPath] = {
+        client: result.client,
         installationKey: installationKey(state),
         entries: { ...progress.clients[result.configPath]?.entries, ...state.managedFragment.mcpServers },
-        proofs: progress.clients[result.configPath]?.installationKey === installationKey(state)
+        proofs: progress.clients[result.configPath]?.client === result.client &&
+          progress.clients[result.configPath]?.installationKey === installationKey(state)
           ? progress.clients[result.configPath].proofs ?? {} : {}
       };
       saveProgress(target.stateDir, progress);
@@ -3056,7 +3076,7 @@ async function planCommand(args) {
           "install.js"
         )
       ],
-      note: `Run the integrity-verified upstream installer with a ${codebaseWindowsCandidateTimeoutMs}ms candidate timeout.`
+      note: `Run the integrity-verified upstream installer with at least a ${codebaseWindowsMinimumCandidateTimeoutMs}ms candidate timeout, preserving longer upstream values, and a 10-minute overall timeout.`
     });
   }
   const plan = {
@@ -3454,6 +3474,7 @@ export {
   persistSuccessfulFreshnessCheck,
   ravenRepositoryUrl,
   releasedServers,
+  runCodebaseWindowsInstaller,
   sha256Tree,
   startupInvocation,
   taskkillTerminationError,
