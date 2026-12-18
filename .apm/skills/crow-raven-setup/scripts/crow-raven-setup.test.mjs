@@ -3287,6 +3287,60 @@ test("Linux startup liveness handles exiting processes and rejects unreadable pr
   assert.throws(() => isProcessRunning(-4242, options), /Could not read Linux process state/);
 });
 
+test("startup verification bounds cleanup and rejects unreadable group membership from exit and timer callbacks", {
+  timeout: 15000
+}, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-startup-unreadable-group-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const command of ["setInterval(() => {}, 1000)", "process.exit(3)"]) {
+    const inspectionError = Object.assign(new Error("EACCES"), { code: "EACCES" });
+    const previous = ["SIGINT", "SIGTERM"].map((signal) => process.listeners(signal));
+    const stopMs = 80;
+    const forceTeardownWaitMs = 60;
+    let childPid;
+    const started = performance.now();
+    await assert.rejects(verifyStartup(
+      "unreadable-group fixture", process.execPath, ["-e", command], root,
+      {
+        graceMs: command.startsWith("process.exit") ? 2000 : 50,
+        stopMs,
+        forceTeardownWaitMs,
+        processGroupIsRunning: (pid) => {
+          childPid = pid;
+          throw inspectionError;
+        }
+      }
+    ), (error) => {
+      assert.match(error.message, /process group \d+ liveness could not be verified \(EACCES\)/);
+      assert.equal(error.cause, inspectionError);
+      if (command.startsWith("process.exit")) assert.match(error.message, /exited during startup/);
+      return true;
+    });
+    const elapsed = performance.now() - started;
+    assert.ok(elapsed >= stopMs + forceTeardownWaitMs - 5, "must complete bounded teardown before rejecting");
+    assert.ok(elapsed < 5000, "must not wait indefinitely for unreadable membership");
+    assert.equal(isProcessRunning(childPid), false, "the owned launcher must be stopped");
+    assert.deepEqual(process.listeners("SIGINT"), previous[0]);
+    assert.deepEqual(process.listeners("SIGTERM"), previous[1]);
+  }
+});
+
+test("startup verification can confirm cleanup after a transient group inspection failure", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-startup-transient-group-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let probes = 0;
+  await verifyStartup("transient-group fixture", process.execPath, ["-e", "setInterval(() => {}, 1000)"], root, {
+    graceMs: 50,
+    stopMs: 1000,
+    processGroupIsRunning: () => {
+      probes += 1;
+      if (probes === 1) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+      return false;
+    }
+  });
+  assert.ok(probes >= 2, "cleanup must be positively verified after the failed inspection");
+});
+
 test("startup verification removes interruption handlers after success and failure", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "crow-startup-signal-listeners-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

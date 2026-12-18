@@ -2686,7 +2686,9 @@ async function verifyStartup(name, command, args, cwd, options = {}) {
   const {
     graceMs = startupGraceMs,
     stopMs = startupStopMs,
-    forceTeardownWaitMs = 500
+    forceTeardownWaitMs = 500,
+    processGroupIsRunning = (pid) =>
+      process.platform !== "win32" && isProcessRunning(-pid)
   } = options;
   const invocation = startupInvocation(command, args);
   await new Promise((resolvePromise, rejectPromise) => {
@@ -2707,16 +2709,20 @@ async function verifyStartup(name, command, args, cwd, options = {}) {
     let teardownPollTimer = null;
     let forceStopTimer = null;
     let forceWaitTimer = null;
-
-    const hasPosixGroup = () =>
-      process.platform !== "win32" &&
-      Number.isInteger(child.pid) &&
-      child.pid > 1 &&
-      child.pid !== process.pid;
+    let livenessError = null;
 
     const isTreeAlive = () => {
       if (!childExited) return true;
-      return hasPosixGroup() && isProcessRunning(-child.pid);
+      if (!Number.isInteger(child.pid) || child.pid <= 1 || child.pid === process.pid) return false;
+      try {
+        const alive = processGroupIsRunning(child.pid);
+        livenessError = null;
+        return alive;
+      } catch (error) {
+        // Unknown membership remains live until a later probe or bounded cleanup settles it.
+        livenessError = error;
+        return true;
+      }
     };
 
     const destroyStdio = () => {
@@ -2757,7 +2763,15 @@ async function verifyStartup(name, command, args, cwd, options = {}) {
       process.removeListener("exit", cleanupOnExit);
       removeSignalHandlers();
       destroyStdio();
-      if (isTreeAlive()) child.unref();
+      if (!childExited) child.unref();
+      if (livenessError) {
+        const detail = error ? ` Startup verification also reported: ${error.message}` : "";
+        error = new Error(
+          `${name} process group ${child.pid} liveness could not be verified (${livenessError.code || livenessError.message}). ` +
+          `Ensure process-state inspection is permitted before retrying.${detail}`,
+          { cause: livenessError }
+        );
+      }
       if (error) rejectPromise(error);
       else resolvePromise();
     };
@@ -2817,7 +2831,8 @@ async function verifyStartup(name, command, args, cwd, options = {}) {
         }, 10);
 
         forceWaitTimer = setTimeout(() => {
-          if (!expected && isTreeAlive()) {
+          const treeAlive = isTreeAlive();
+          if (!expected && treeAlive && !livenessError) {
             activeError = new Error(
               `${activeError.message} (descendant process group ${child.pid} did not terminate after SIGKILL)`
             );
@@ -2840,7 +2855,7 @@ async function verifyStartup(name, command, args, cwd, options = {}) {
     child.once("error", (error) => {
       childExited = true;
       const startError = new Error(`${name} could not start: ${error.message}`);
-      if (hasPosixGroup() && isProcessRunning(-child.pid)) {
+      if (isTreeAlive()) {
         beginTeardown({ expected: false, failureError: startError });
       } else {
         finish(startError);
@@ -2856,7 +2871,7 @@ async function verifyStartup(name, command, args, cwd, options = {}) {
       const exitError = new Error(
         `${name} exited during startup with code ${code ?? "none"} and signal ${signal ?? "none"}: ${output.trim()}`
       );
-      if (hasPosixGroup() && isProcessRunning(-child.pid)) {
+      if (isTreeAlive()) {
         beginTeardown({ expected: false, failureError: exitError });
       } else {
         finish(exitError);

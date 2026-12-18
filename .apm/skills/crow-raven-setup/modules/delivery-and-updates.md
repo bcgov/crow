@@ -151,6 +151,10 @@ signal handlers are removed after verification succeeds or fails.
 On Linux, process-state checks distinguish live descendants from unreaped
 zombies, so a stopped tree does not time out merely because a container's PID 1
 has not reaped its exited processes.
+If procfs restrictions such as `hidepid` prevent verifying group membership,
+cleanup remains bounded and verification fails with an explicit liveness error.
+Unreadable PIDs are not assumed unrelated; no additional Linux utility is
+required. Retry in an environment that permits process-state inspection.
 
 ### Invocation checks
 
