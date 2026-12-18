@@ -313,6 +313,12 @@ separately curated packages.
   (including PHP), and business-readable manual QA coverage; includes HTTP
   characterization and differential testing for REST/SOAP API modernization.
 
+## Security
+
+Report suspected vulnerabilities privately using the
+[security policy](SECURITY.md). Do not post vulnerability details in public
+issues or pull requests.
+
 ## Local development and release
 
 From a Crow checkout, install dependencies and build a versioned bundle:
