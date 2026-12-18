@@ -52,7 +52,9 @@ export function requireCredentialStore(platform = process.platform) {
 export function installationKey(state) {
   return sha256(JSON.stringify([
     state.raven?.runtimePath, state.raven?.runtimeTreeSha256,
-    state.codebaseMemory.installPath, state.codebaseMemory.entrypointSha256, state.selectedServers,
+    state.codebaseMemory.installPath, state.codebaseMemory.entrypointSha256,
+    ...(state.codebaseMemory.nativeExecutableSha256 ? [state.codebaseMemory.nativeExecutableSha256] : []),
+    state.selectedServers,
   ]));
 }
 

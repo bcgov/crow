@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync
 } from "node:fs";
@@ -39,6 +40,9 @@ import {
   sha256Tree,
   startupInvocation,
   taskkillTerminationError,
+  terminateProcessTree,
+  validateCodebaseInstall,
+  validateInstalledSnapshot,
   validateReleaseCatalog,
   validateReleaseManifest,
   verifyStartup,
@@ -523,6 +527,7 @@ test("cached proofs use the persisted client kind and reject local entries for p
   try {
     const config = join(root, "mcp-config.json");
     const state = codebaseOnlyState(root);
+    writeCodebaseFixture(state.codebaseMemory);
     writeFileSync(join(root, "state.json"), JSON.stringify(state));
     const ids = ["codebase-memory-mcp"];
     const definition = state.managedFragment.mcpServers[ids[0]];
@@ -569,18 +574,7 @@ test("client proof records the explicitly selected kind for legacy ownership and
   const root = mkdtempSync(join(tmpdir(), "crow-proof-kind-"));
   try {
     const state = codebaseOnlyState(root);
-    const packagePath = join(state.codebaseMemory.installPath, "node_modules", "codebase-memory-mcp");
-    mkdirSync(packagePath, { recursive: true });
-    writeFileSync(join(packagePath, "bin.js"), "");
-    writeFileSync(join(packagePath, "package.json"), JSON.stringify({
-      name: "codebase-memory-mcp", version: state.codebaseMemory.version
-    }));
-    writeFileSync(join(state.codebaseMemory.installPath, "package-lock.json"), JSON.stringify({
-      packages: { "node_modules/codebase-memory-mcp": {
-        version: state.codebaseMemory.version, integrity: state.codebaseMemory.integrity
-      } }
-    }));
-    state.codebaseMemory.entrypointSha256 = createHash("sha256").update("").digest("hex");
+    writeCodebaseFixture(state.codebaseMemory);
     writeFileSync(join(root, "state.json"), JSON.stringify(state));
     const config = join(root, "mcp-config.json");
     writeFileSync(config, JSON.stringify(state.managedFragment));
@@ -846,6 +840,7 @@ test("client-applied ownership survives multiple installed generations before th
   const root = mkdtempSync(join(tmpdir(), "crow-applied-"));
   try {
     const state = codebaseOnlyState(root);
+    writeCodebaseFixture(state.codebaseMemory);
     const statePath = join(root, "state.json");
     const config = join(root, "mcp-config.json");
     mkdirSync(root, { recursive: true });
@@ -859,6 +854,7 @@ test("client-applied ownership survives multiple installed generations before th
       const previous = JSON.parse(readFileSync(statePath, "utf8"));
       const next = { ...previous, previous: { ...previous, previous: undefined },
         codebaseMemory: { ...previous.codebaseMemory, installPath: previous.codebaseMemory.installPath + suffix } };
+      writeCodebaseFixture(next.codebaseMemory);
       next.managedFragment = createFragment(null, [], next.codebaseMemory.installPath, next.delivery, false);
       writeFileSync(statePath, JSON.stringify(next));
     }
@@ -1114,6 +1110,7 @@ test("CLI dry-run plans and merges only a temporary client configuration", () =>
   assert.equal(plan.status, 0, plan.stderr);
   assert.match(JSON.parse(plan.stdout).planSha256, /^[a-f0-9]{64}$/);
   const state = codebaseOnlyState(stateDir);
+  writeCodebaseFixture(state.codebaseMemory);
   writeFileSync(join(stateDir, "state.json"), JSON.stringify(state));
   writeFileSync(join(stateDir, "mcp-fragment.json"), JSON.stringify(state.managedFragment));
   const config = join(root, "mcp-config.json");
@@ -1143,10 +1140,11 @@ test("CLI upgrade and rollback adopt migrated local entries from verified prior 
   const stateDir = join(root, "state");
   mkdirSync(stateDir);
   const state = codebaseOnlyState(stateDir);
+  writeCodebaseFixture(state.codebaseMemory);
   const oldSnapshot = {
     delivery: state.delivery,
     raven: state.raven,
-    codebaseMemory: state.codebaseMemory,
+    codebaseMemory: { ...state.codebaseMemory },
     selectedServers: state.selectedServers,
     serverCatalog: state.serverCatalog,
     managedFragment: state.managedFragment
@@ -1158,6 +1156,7 @@ test("CLI upgrade and rollback adopt migrated local entries from verified prior 
     ...state.codebaseMemory,
     installPath: join(stateDir, "codebase-memory", "0.11.0-11111111-1111-1111-1111-111111111111")
   };
+  writeCodebaseFixture(state.codebaseMemory);
   state.managedFragment = createFragment(
     null, [], state.codebaseMemory.installPath, "codebase-memory-only", false
   );
@@ -1236,7 +1235,8 @@ function codebaseOnlyState(stateDir) {
       version: "0.11.0",
       installPath,
       integrity: `sha512-${Buffer.from("integrity").toString("base64")}`,
-      entrypointSha256: "a".repeat(64)
+      entrypointSha256: "a".repeat(64),
+      nativeExecutableSha256: "e".repeat(64)
     },
     selectedServers: [],
     serverCatalog: {
@@ -1254,6 +1254,33 @@ function codebaseOnlyState(stateDir) {
     lastCheckedAt: new Date().toISOString(),
     previous: null
   };
+}
+
+function writeCodebaseFixture(codebaseMemory, binaryContent = "synthetic-native-binary") {
+  const packagePath = join(codebaseMemory.installPath, "node_modules", "codebase-memory-mcp");
+  const binDir = join(packagePath, "bin");
+  const binaryPath = join(
+    binDir,
+    process.platform === "win32" ? "codebase-memory-mcp.exe" : "codebase-memory-mcp"
+  );
+  mkdirSync(binDir, { recursive: true });
+  writeFileSync(join(packagePath, "bin.js"), "");
+  writeFileSync(binaryPath, binaryContent);
+  writeFileSync(join(packagePath, "package.json"), JSON.stringify({
+    name: "codebase-memory-mcp",
+    version: codebaseMemory.version
+  }));
+  writeFileSync(join(codebaseMemory.installPath, "package-lock.json"), JSON.stringify({
+    packages: {
+      "node_modules/codebase-memory-mcp": {
+        version: codebaseMemory.version,
+        integrity: codebaseMemory.integrity
+      }
+    }
+  }));
+  codebaseMemory.entrypointSha256 = createHash("sha256").update("").digest("hex");
+  codebaseMemory.nativeExecutableSha256 = createHash("sha256").update(binaryContent).digest("hex");
+  return binaryPath;
 }
 
 function bundledRavenState(stateDir) {
@@ -1373,6 +1400,7 @@ test("mixed remote and managed merges require explicit selection and a matching 
   assert.match(missing.stderr, /not configured/);
   mkdirSync(stateDir);
   const state = codebaseOnlyState(stateDir);
+  writeCodebaseFixture(state.codebaseMemory);
   writeFileSync(join(stateDir, "state.json"), JSON.stringify(state));
   const remoteOnly = run(["config", "preview", ...options], undefined, env);
   assert.equal(remoteOnly.status, 0, remoteOnly.stderr);
@@ -1407,6 +1435,7 @@ test("empty remote selections cannot preview or apply the local managed fragment
   const stateDir = join(root, "state");
   mkdirSync(stateDir);
   const state = codebaseOnlyState(stateDir);
+  writeCodebaseFixture(state.codebaseMemory);
   const stateBytes = JSON.stringify(state);
   const statePath = join(stateDir, "state.json");
   writeFileSync(statePath, stateBytes);
@@ -3031,4 +3060,366 @@ test("catalog has unique IDs, safe entrypoints, and selection metadata", () => {
     assert.equal(typeof server.authentication, "string");
     assert.equal(typeof server.securityStatus, "string");
   }
+});
+
+test("codebase-memory-mcp validation records native executable digest and fails closed on tampering or missing binary", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-native-integrity-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = codebaseOnlyState(root);
+  const binaryPath = writeCodebaseFixture(state.codebaseMemory, "verified-native-binary-v1");
+  writeFileSync(join(root, "state.json"), JSON.stringify(state));
+
+  const validated = await validateCodebaseInstall(
+    state.codebaseMemory.installPath,
+    state.codebaseMemory.version
+  );
+  assert.equal(validated.nativeExecutableSha256, state.codebaseMemory.nativeExecutableSha256);
+  await validateInstalledSnapshot(state);
+
+  writeFileSync(binaryPath, "tampered-native-binary");
+  const tamperedCheck = run(["check", "--state-dir", root]);
+  assert.equal(tamperedCheck.status, 1);
+  assert.match(tamperedCheck.stderr, /native executable integrity differs/);
+  assert.match(tamperedCheck.stderr, /plan.*setup --confirm/);
+
+  unlinkSync(binaryPath);
+  const missingCheck = run(["check", "--state-dir", root]);
+  assert.equal(missingCheck.status, 1);
+  assert.match(missingCheck.stderr, /native executable is missing or not a regular file/);
+
+  const targetFile = join(root, "redirected-binary");
+  writeFileSync(targetFile, "verified-native-binary-v1");
+  let symlinkCreated = false;
+  try {
+    symlinkSync(targetFile, binaryPath);
+    symlinkCreated = true;
+  } catch (error) {
+    if (!["EPERM", "EACCES"].includes(error.code)) throw error;
+    mkdirSync(binaryPath);
+  }
+  const nonRegularCheck = run(["check", "--state-dir", root]);
+  assert.equal(nonRegularCheck.status, 1);
+  assert.match(
+    nonRegularCheck.stderr,
+    /native executable is missing or not a regular file/,
+    symlinkCreated ? "symlink must be rejected" : "directory must be rejected"
+  );
+});
+
+test("rollback fails closed when previous native executable is tampered, missing, or unrecorded", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-rollback-native-integrity-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const current = codebaseOnlyState(root);
+  writeCodebaseFixture(current.codebaseMemory, "current-binary");
+
+  const previous = codebaseOnlyState(root);
+  previous.codebaseMemory.installPath = join(
+    root,
+    "codebase-memory",
+    "0.11.0-11111111-1111-1111-1111-111111111111"
+  );
+  previous.managedFragment = createFragment(
+    null, [], previous.codebaseMemory.installPath, "codebase-memory-only", false
+  );
+  const previousBinaryPath = writeCodebaseFixture(previous.codebaseMemory, "previous-verified-binary");
+
+  const state = {
+    ...current,
+    previous: {
+      delivery: previous.delivery,
+      raven: previous.raven,
+      codebaseMemory: previous.codebaseMemory,
+      selectedServers: previous.selectedServers,
+      serverCatalog: previous.serverCatalog,
+      managedFragment: previous.managedFragment
+    }
+  };
+  const statePath = join(root, "state.json");
+  const fragmentPath = join(root, "mcp-fragment.json");
+  writeFileSync(statePath, JSON.stringify(state));
+  writeFileSync(fragmentPath, JSON.stringify(state.managedFragment));
+  const originalState = readFileSync(statePath, "utf8");
+  const originalFragment = readFileSync(fragmentPath, "utf8");
+
+  writeFileSync(previousBinaryPath, "tampered-previous-binary");
+  const tamperedRollback = run(["rollback", "--state-dir", root, "--confirm"]);
+  assert.equal(tamperedRollback.status, 1);
+  assert.match(tamperedRollback.stderr, /native executable integrity differs/);
+  assert.equal(readFileSync(statePath, "utf8"), originalState);
+  assert.equal(readFileSync(fragmentPath, "utf8"), originalFragment);
+
+  unlinkSync(previousBinaryPath);
+  const missingRollback = run(["rollback", "--state-dir", root, "--confirm"]);
+  assert.equal(missingRollback.status, 1);
+  assert.match(missingRollback.stderr, /native executable is missing or not a regular file/);
+  assert.equal(readFileSync(statePath, "utf8"), originalState);
+
+  writeCodebaseFixture(previous.codebaseMemory, "previous-verified-binary");
+  delete state.previous.codebaseMemory.nativeExecutableSha256;
+  const legacyStateJson = JSON.stringify(state);
+  writeFileSync(statePath, legacyStateJson);
+  const legacyRollback = run(["rollback", "--state-dir", root, "--confirm"]);
+  assert.equal(legacyRollback.status, 1);
+  assert.match(legacyRollback.stderr, /lacks recorded native executable integrity \(pre-1\.0\.2 snapshot\)/);
+  assert.match(legacyRollback.stderr, /plan.*setup --confirm/);
+  assert.equal(readFileSync(statePath, "utf8"), legacyStateJson);
+  assert.equal(readFileSync(fragmentPath, "utf8"), originalFragment);
+});
+
+test("pre-1.0.2 state without native executable digest allows recovery planning while failing closed on reuse", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-legacy-native-state-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = codebaseOnlyState(root);
+  writeCodebaseFixture(state.codebaseMemory, "unverified-pre-1.0.2-binary");
+  delete state.codebaseMemory.nativeExecutableSha256;
+  writeFileSync(join(root, "state.json"), JSON.stringify(state));
+  const config = join(root, "mcp-config.json");
+  writeFileSync(config, JSON.stringify(state.managedFragment));
+
+  const status = run(["status", "--state-dir", root]);
+  assert.equal(status.status, 0, status.stderr);
+  assert.equal(JSON.parse(status.stdout).integrityMigrationRequired, true);
+
+  const updateCheck = await checkCrowUpdates({
+    stateDir: join(root, "update-check"),
+    setupStateDir: root,
+    now: Date.now() + 60_000,
+    getCurrentVersion: () => "1.0.2",
+    getLatestVersion: () => "1.0.2",
+    getLatestCodebaseVersion: () => "0.12.0"
+  });
+  assert.equal(updateCheck.checked, true);
+  assert.deepEqual(updateCheck.updates.map((update) => update.component), ["codebaseMemory"]);
+
+  const planned = run([
+    "plan", "--no-raven", "--codebase-memory-version", "0.11.0", "--state-dir", root
+  ]);
+  assert.equal(planned.status, 0, planned.stderr);
+
+  for (const args of [
+    ["check", "--state-dir", root],
+    ["verify", "--state-dir", root, "--confirm"],
+    ["client-proof", "--state-dir", root, "--client", "copilot", "--config", config, "--servers", "codebase-memory-mcp", "--confirm"],
+    ["config", "preview", "--state-dir", root, "--client", "copilot", "--config", config]
+  ]) {
+    const blocked = run(args);
+    assert.equal(blocked.status, 1, args.join(" "));
+    assert.match(blocked.stderr, /lacks recorded native executable integrity \(pre-1\.0\.2 snapshot\)/);
+    assert.match(blocked.stderr, /plan.*setup --confirm/);
+  }
+});
+
+test("onboarding installationKey invalidates cached results when native executable digest changes", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-onboarding-native-key-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = codebaseOnlyState(root);
+  const progress = readProgress(root, state);
+  acceptVerification(progress, [], { results: {} });
+  progress.results.jira = { status: "authenticated", protocol: true, checkedAt: new Date().toISOString() };
+  saveProgress(root, progress);
+  assert.equal(readProgress(root, state).results.jira.status, "authenticated");
+  const modified = structuredClone(state);
+  modified.codebaseMemory.nativeExecutableSha256 = "f".repeat(64);
+  assert.notEqual(installationKey(modified), installationKey(state));
+  assert.deepEqual(readProgress(root, modified).results, {});
+});
+
+test("terminateProcessTree isolates POSIX process groups and rejects unsafe PIDs", () => {
+  const signals = [];
+  const mockKill = (target, signal) => {
+    signals.push([target, signal]);
+  };
+  const liveChild = { pid: 4242, exitCode: null, signalCode: null, kill: () => true };
+  assert.equal(terminateProcessTree(liveChild, false, { platform: "linux", kill: mockKill }), null);
+  assert.equal(terminateProcessTree(liveChild, true, { platform: "darwin", kill: mockKill }), null);
+  assert.deepEqual(signals, [[-4242, "SIGTERM"], [-4242, "SIGKILL"]]);
+
+  for (const badPid of [undefined, null, 0, -1, -42, 1, process.pid, 1.5]) {
+    const refused = terminateProcessTree({ pid: badPid }, false, {
+      platform: "linux",
+      kill: () => assert.fail(`must not signal unsafe PID ${String(badPid)}`)
+    });
+    assert.match(refused, /unavailable/);
+  }
+
+  const exitedChild = { pid: 4343, exitCode: 0, signalCode: null, kill: () => assert.fail("should not fall back after exit") };
+  assert.equal(terminateProcessTree(exitedChild, false, {
+    platform: "linux",
+    kill: () => { throw Object.assign(new Error("ESRCH"), { code: "ESRCH" }); }
+  }), null);
+
+  const denied = terminateProcessTree(liveChild, false, {
+    platform: "linux",
+    kill: () => { throw Object.assign(new Error("EPERM"), { code: "EPERM" }); }
+  });
+  assert.match(denied, /could not be signaled \(EPERM\)/);
+});
+
+test("POSIX startup verification cleans up isolated process group on success, early parent exit, and SIGTERM-ignoring descendants", {
+  skip: process.platform === "win32"
+}, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-posix-process-tree-"));
+  const trackedPids = [];
+  t.after(() => {
+    for (const pid of trackedPids) {
+      try { process.kill(pid, "SIGKILL"); } catch {}
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const waitForPidFile = async (path) => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (existsSync(path)) {
+        const content = readFileSync(path, "utf8").trim();
+        if (/^\d+$/.test(content)) {
+          const pid = Number(content);
+          trackedPids.push(pid);
+          return pid;
+        }
+      }
+      await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+    }
+    assert.fail(`Timed out waiting for PID file ${path}`);
+  };
+
+  // 1. Successful startup cleanup terminates launcher and grandchild in isolated process group.
+  const successLauncherPidPath = join(root, "success-launcher.pid");
+  const successChildPidPath = join(root, "success-child.pid");
+  const successScript = join(root, "success-launcher.mjs");
+  writeFileSync(successScript, `
+    import { spawn } from "node:child_process";
+    import { writeFileSync } from "node:fs";
+    writeFileSync(${JSON.stringify(successLauncherPidPath)}, String(process.pid));
+    const child = spawn(process.execPath, ["-e", "require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000);", ${JSON.stringify(successChildPidPath)}], { stdio: "ignore" });
+    setInterval(() => {}, 1000);
+  `);
+  const successRun = verifyStartup("POSIX process-tree fixture", process.execPath, [successScript], root, {
+    graceMs: 800,
+    stopMs: 1000
+  });
+  const successLauncherPid = await waitForPidFile(successLauncherPidPath);
+  const successChildPid = await waitForPidFile(successChildPidPath);
+  assert.notEqual(successLauncherPid, process.pid);
+  const ps = spawnSync("ps", ["-o", "pgid=", "-p", String(successChildPid)], { encoding: "utf8" });
+  if (ps.status === 0 && ps.stdout.trim()) {
+    assert.equal(Number(ps.stdout.trim()), successLauncherPid);
+  }
+  await successRun;
+  assert.throws(() => process.kill(successLauncherPid, 0), { code: "ESRCH" });
+  assert.throws(() => process.kill(successChildPid, 0), { code: "ESRCH" });
+
+  // 2. Early parent exit still tears down surviving descendants before rejecting.
+  const earlyChildPidPath = join(root, "early-child.pid");
+  const earlyScript = join(root, "early-launcher.mjs");
+  writeFileSync(earlyScript, `
+    import { spawn } from "node:child_process";
+    import { existsSync } from "node:fs";
+    spawn(process.execPath, ["-e", "require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000);", ${JSON.stringify(earlyChildPidPath)}], { stdio: "ignore" });
+    const deadline = Date.now() + 3000;
+    while (!existsSync(${JSON.stringify(earlyChildPidPath)}) && Date.now() < deadline) {}
+    process.exit(0);
+  `);
+  await assert.rejects(
+    verifyStartup("POSIX early-exit fixture", process.execPath, [earlyScript], root, {
+      graceMs: 2000,
+      stopMs: 500
+    }),
+    /exited during startup with code 0/
+  );
+  const earlyChildPid = Number(readFileSync(earlyChildPidPath, "utf8").trim());
+  trackedPids.push(earlyChildPid);
+  assert.throws(() => process.kill(earlyChildPid, 0), { code: "ESRCH" });
+
+  // 3. SIGTERM-ignoring descendant triggers bounded SIGKILL teardown.
+  const stubbornChildPidPath = join(root, "stubborn-child.pid");
+  const stubbornScript = join(root, "stubborn-launcher.mjs");
+  writeFileSync(stubbornScript, `
+    import { spawn } from "node:child_process";
+    spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000);", ${JSON.stringify(stubbornChildPidPath)}], { stdio: "ignore" });
+    setInterval(() => {}, 1000);
+  `);
+  const stubbornRun = verifyStartup("POSIX force-kill fixture", process.execPath, [stubbornScript], root, {
+    graceMs: 800,
+    stopMs: 200,
+    forceTeardownWaitMs: 500
+  });
+  const stubbornChildPid = await waitForPidFile(stubbornChildPidPath);
+  await assert.rejects(stubbornRun, /did not stop within 200ms/);
+  assert.throws(() => process.kill(stubbornChildPid, 0), { code: "ESRCH" });
+
+  // 4. Spawn error fails cleanly.
+  await assert.rejects(
+    verifyStartup("POSIX missing executable", join(root, "does-not-exist"), [], root, {
+      graceMs: 200,
+      stopMs: 200
+    }),
+    /could not start/
+  );
+});
+
+test("Windows startup verification rejects early launcher exit cleanly", {
+  skip: process.platform !== "win32"
+}, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-win-early-exit-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const launcher = join(root, "early-exit.cmd");
+  writeFileSync(launcher, "@exit /b 3\r\n");
+  await assert.rejects(
+    verifyStartup("Windows early-exit fixture", launcher, [], root, {
+      graceMs: 2000,
+      stopMs: 500
+    }),
+    /exited during startup with code 3/
+  );
+});
+
+test("config preview and apply fail closed when native executable is tampered or missing and leave target unchanged", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-config-native-integrity-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const stateDir = join(root, "state");
+  mkdirSync(stateDir);
+  const state = codebaseOnlyState(stateDir);
+  const binaryPath = writeCodebaseFixture(state.codebaseMemory, "verified-config-binary");
+  writeFileSync(join(stateDir, "state.json"), JSON.stringify(state));
+
+  const configPath = join(root, "mcp-config.json");
+  const initialConfig = JSON.stringify({ mcpServers: { existing: { command: "keep", args: [] } } });
+  writeFileSync(configPath, initialConfig);
+  const options = ["--state-dir", stateDir, "--client", "copilot", "--config", configPath];
+
+  const validPreview = run(["config", "preview", ...options]);
+  assert.equal(validPreview.status, 0, validPreview.stderr);
+  const approval = JSON.parse(validPreview.stdout).approvalSha256;
+
+  writeFileSync(binaryPath, "tampered-config-binary");
+  const tamperedPreview = run(["config", "preview", ...options]);
+  assert.equal(tamperedPreview.status, 1);
+  assert.match(tamperedPreview.stderr, /native executable integrity differs/);
+  const tamperedApply = run(["config", "apply", ...options, "--approval-sha256", approval, "--confirm"]);
+  assert.equal(tamperedApply.status, 1);
+  assert.match(tamperedApply.stderr, /native executable integrity differs/);
+  assert.equal(readFileSync(configPath, "utf8"), initialConfig);
+  assert.equal(existsSync(join(stateDir, "onboarding.json")), false);
+
+  unlinkSync(binaryPath);
+  const missingPreview = run(["config", "preview", ...options]);
+  assert.equal(missingPreview.status, 1);
+  assert.match(missingPreview.stderr, /native executable is missing or not a regular file/);
+  const missingApply = run(["config", "apply", ...options, "--approval-sha256", approval, "--confirm"]);
+  assert.equal(missingApply.status, 1);
+  assert.match(missingApply.stderr, /native executable is missing or not a regular file/);
+  assert.equal(readFileSync(configPath, "utf8"), initialConfig);
+
+  writeCodebaseFixture(state.codebaseMemory, "verified-config-binary");
+  const restoredPreview = run(["config", "preview", ...options]);
+  assert.equal(restoredPreview.status, 0, restoredPreview.stderr);
+  const restoredApply = run([
+    "config", "apply", ...options,
+    "--approval-sha256", JSON.parse(restoredPreview.stdout).approvalSha256, "--confirm"
+  ]);
+  assert.equal(restoredApply.status, 0, restoredApply.stderr);
+  const merged = JSON.parse(readFileSync(configPath, "utf8")).mcpServers;
+  assert.deepEqual(merged.existing, { command: "keep", args: [] });
+  assert.deepEqual(merged["codebase-memory-mcp"], state.managedFragment.mcpServers["codebase-memory-mcp"]);
 });

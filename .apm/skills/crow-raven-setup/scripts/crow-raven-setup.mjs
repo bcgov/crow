@@ -1726,7 +1726,9 @@ function isCodebaseState(value) {
     /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value.version || "") &&
     typeof value.installPath === "string" &&
     /^sha512-[A-Za-z0-9+/=]+$/.test(value.integrity || "") &&
-    /^[0-9a-f]{64}$/.test(value.entrypointSha256 || "");
+    /^[0-9a-f]{64}$/.test(value.entrypointSha256 || "") &&
+    (value.nativeExecutableSha256 === undefined ||
+      /^[0-9a-f]{64}$/.test(value.nativeExecutableSha256));
 }
 
 function isServerCatalogSnapshot(value) {
@@ -2338,12 +2340,48 @@ function catalogSnapshot(serverCatalog, servers) {
   };
 }
 
-function validateCodebaseInstall(installPath, version) {
-  const packagePath = join(installPath, "node_modules", "codebase-memory-mcp", "package.json");
+function codebaseNativeExecutable(installPath, platform = process.platform) {
+  return join(
+    installPath,
+    "node_modules",
+    "codebase-memory-mcp",
+    "bin",
+    platform === "win32" ? "codebase-memory-mcp.exe" : "codebase-memory-mcp"
+  );
+}
+
+function isRealDirectory(path) {
+  try {
+    return lstatSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function isRegularFile(path) {
+  try {
+    return lstatSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+async function validateCodebaseInstall(installPath, version) {
+  const nodeModulesDir = join(installPath, "node_modules");
+  const packageDir = join(nodeModulesDir, "codebase-memory-mcp");
+  const packagePath = join(packageDir, "package.json");
   const lockPath = join(installPath, "package-lock.json");
-  const entrypoint = join(installPath, "node_modules", "codebase-memory-mcp", "bin.js");
-  if (!existsSync(packagePath) || !existsSync(lockPath) || !existsSync(entrypoint)) {
+  const entrypoint = join(packageDir, "bin.js");
+  const nativeExecutable = codebaseNativeExecutable(installPath);
+  if (!isRealDirectory(nodeModulesDir) || !isRealDirectory(packageDir) ||
+      !isRegularFile(packagePath) || !isRegularFile(lockPath) || !isRegularFile(entrypoint)) {
     fail(`codebase-memory-mcp ${version} installation is incomplete at ${installPath}.`);
+  }
+  if (!isRealDirectory(dirname(nativeExecutable)) || !isRegularFile(nativeExecutable)) {
+    fail(
+      `codebase-memory-mcp ${version} native executable is missing or not a regular file at ${nativeExecutable}. ` +
+      "Re-establish a verified installation from the pinned package source via 'plan' and 'setup --confirm'."
+    );
   }
   const packageMetadata = readJson(packagePath, "Installed codebase-memory-mcp package");
   const lock = readJson(lockPath, "codebase-memory-mcp package lock");
@@ -2356,8 +2394,10 @@ function validateCodebaseInstall(installPath, version) {
   }
   return {
     entrypoint,
+    nativeExecutable,
     integrity: locked.integrity,
-    entrypointSha256: createHash("sha256").update(readFileSync(entrypoint)).digest("hex")
+    entrypointSha256: await sha256File(entrypoint),
+    nativeExecutableSha256: await sha256File(nativeExecutable)
   };
 }
 
@@ -2411,14 +2451,14 @@ function runCodebaseWindowsInstaller(stagingPath, runInstaller = spawnSync) {
   }
 }
 
-function stageCodebaseMemory(installPath, version) {
+async function stageCodebaseMemory(installPath, version) {
   const stagingPath = `${installPath}.staging-${process.pid}`;
   if (existsSync(stagingPath)) rmSync(stagingPath, { recursive: true, force: true });
   mkdirSync(dirname(installPath), { recursive: true });
   mkdirSync(stagingPath);
   runNpm(codebaseInstallArgs(stagingPath, version));
   if (process.platform === "win32") runCodebaseWindowsInstaller(stagingPath);
-  return { stagingPath, ...validateCodebaseInstall(stagingPath, version) };
+  return { stagingPath, ...await validateCodebaseInstall(stagingPath, version) };
 }
 
 async function downloadFile(url, path, label) {
@@ -2581,25 +2621,49 @@ function taskkillTerminationError(result, rootPid, processIsRunning = isProcessR
   return null;
 }
 
-function terminateProcessTree(child, force = false) {
-  if (process.platform === "win32") {
-    if (!Number.isInteger(child.pid)) return "child process ID is unavailable";
+function terminateProcessTree(child, force = false, options = {}) {
+  const {
+    platform = process.platform,
+    kill = process.kill,
+    spawnSyncImpl = spawnSync
+  } = options;
+  if (platform === "win32") {
+    if (!Number.isInteger(child?.pid) || child.pid <= 0) return "child process ID is unavailable";
     const windowsRoot = process.env.SystemRoot || process.env.windir;
     if (!windowsRoot) return "the Windows system root is unavailable";
     const taskkill = join(windowsRoot, "System32", "taskkill.exe");
-    const result = spawnSync(
+    const result = spawnSyncImpl(
       taskkill,
       ["/PID", String(child.pid), "/T", "/F"],
       { encoding: "utf8", stdio: "pipe", shell: false }
     );
     return taskkillTerminationError(result, child.pid);
   }
+  const pid = child?.pid;
+  if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) {
+    return "child process ID is unavailable";
+  }
   const signal = force ? "SIGKILL" : "SIGTERM";
-  if (child.kill(signal)) return null;
-  return "the process did not accept the termination signal";
+  try {
+    kill(-pid, signal);
+    return null;
+  } catch (error) {
+    if (error.code !== "ESRCH") {
+      return `the process group could not be signaled (${error.code || error.message})`;
+    }
+    if (child.exitCode === null && child.signalCode === null && typeof child.kill === "function") {
+      if (child.kill(signal)) return null;
+    }
+    return null;
+  }
 }
 
-async function verifyStartup(name, command, args, cwd) {
+async function verifyStartup(name, command, args, cwd, options = {}) {
+  const {
+    graceMs = startupGraceMs,
+    stopMs = startupStopMs,
+    forceTeardownWaitMs = 500
+  } = options;
   const invocation = startupInvocation(command, args);
   await new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(invocation.command, invocation.args, {
@@ -2607,63 +2671,185 @@ async function verifyStartup(name, command, args, cwd) {
       env: process.env,
       shell: false,
       stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true
+      windowsHide: true,
+      detached: process.platform !== "win32"
     });
     let output = "";
-    let expectedStop = false;
-    let startupTimer;
-    let forceStopTimer;
+    let settled = false;
+    let stopping = false;
+    let childExited = false;
+    let checkTeardown = null;
+    let startupTimer = null;
+    let teardownPollTimer = null;
+    let forceStopTimer = null;
+    let forceWaitTimer = null;
+
+    const hasPosixGroup = () =>
+      process.platform !== "win32" &&
+      Number.isInteger(child.pid) &&
+      child.pid > 1 &&
+      child.pid !== process.pid;
+
+    const isTreeAlive = () => {
+      if (!childExited) return true;
+      return hasPosixGroup() && isProcessRunning(-child.pid);
+    };
+
+    const destroyStdio = () => {
+      child.stdin?.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    };
+
+    const cleanupOnExit = () => {
+      if (!settled && Number.isInteger(child.pid) && child.pid > 1) {
+        terminateProcessTree(child, true);
+      }
+    };
+
+    const finish = (error = null) => {
+      if (settled) return;
+      settled = true;
+      if (startupTimer) clearTimeout(startupTimer);
+      if (teardownPollTimer) clearInterval(teardownPollTimer);
+      if (forceStopTimer) clearTimeout(forceStopTimer);
+      if (forceWaitTimer) clearTimeout(forceWaitTimer);
+      process.removeListener("exit", cleanupOnExit);
+      destroyStdio();
+      if (isTreeAlive()) child.unref();
+      if (error) rejectPromise(error);
+      else resolvePromise();
+    };
+
+    const beginTeardown = ({ expected, failureError }) => {
+      if (stopping || settled) return;
+      stopping = true;
+      if (startupTimer) {
+        clearTimeout(startupTimer);
+        startupTimer = null;
+      }
+
+      let activeError = failureError;
+      checkTeardown = () => {
+        if (!isTreeAlive()) finish(activeError);
+      };
+
+      const stopError = terminateProcessTree(child, false);
+      if (stopError) {
+        const forceStopError = terminateProcessTree(child, true);
+        const detail = forceStopError ? ` (force-kill: ${forceStopError})` : "";
+        finish(new Error(`${name} process tree could not be stopped: ${stopError}${detail}`));
+        return;
+      }
+
+      if (!isTreeAlive()) {
+        finish(activeError);
+        return;
+      }
+
+      teardownPollTimer = setInterval(() => {
+        checkTeardown();
+      }, 20);
+
+      forceStopTimer = setTimeout(() => {
+        if (teardownPollTimer) {
+          clearInterval(teardownPollTimer);
+          teardownPollTimer = null;
+        }
+        const forceStopError = terminateProcessTree(child, true);
+        if (expected) {
+          const detail = forceStopError ? " " + forceStopError : "";
+          activeError = new Error(
+            `${name} did not stop within ${stopMs}ms; process ID ${child.pid}.${detail}`
+          );
+        } else {
+          activeError = failureError;
+        }
+
+        if (!isTreeAlive()) {
+          finish(activeError);
+          return;
+        }
+
+        teardownPollTimer = setInterval(() => {
+          checkTeardown();
+        }, 10);
+
+        forceWaitTimer = setTimeout(() => {
+          if (!expected && isTreeAlive()) {
+            activeError = new Error(
+              `${activeError.message} (descendant process group ${child.pid} did not terminate after SIGKILL)`
+            );
+          }
+          finish(activeError);
+        }, forceTeardownWaitMs);
+      }, stopMs);
+    };
+
+    process.once("exit", cleanupOnExit);
+
     const capture = (chunk) => {
       if (output.length < 4000) output += chunk.toString();
     };
     child.stdout.on("data", capture);
     child.stderr.on("data", capture);
+
     child.once("error", (error) => {
-      if (startupTimer) clearTimeout(startupTimer);
-      if (forceStopTimer) clearTimeout(forceStopTimer);
-      rejectPromise(new Error(`${name} could not start: ${error.message}`));
-    });
-    child.once("exit", (code, signal) => {
-      if (startupTimer) clearTimeout(startupTimer);
-      if (forceStopTimer) clearTimeout(forceStopTimer);
-      if (expectedStop) {
-        resolvePromise();
+      childExited = true;
+      const startError = new Error(`${name} could not start: ${error.message}`);
+      if (hasPosixGroup() && isProcessRunning(-child.pid)) {
+        beginTeardown({ expected: false, failureError: startError });
       } else {
-        rejectPromise(new Error(
-          `${name} exited during startup with code ${code ?? "none"} and signal ${signal ?? "none"}: ${output.trim()}`
-        ));
+        finish(startError);
       }
     });
-    startupTimer = setTimeout(() => {
-      const stopError = terminateProcessTree(child);
-      if (stopError) {
-        rejectPromise(new Error(`${name} process tree could not be stopped: ${stopError}`));
+
+    child.once("exit", (code, signal) => {
+      childExited = true;
+      if (stopping) {
+        checkTeardown?.();
         return;
       }
-      expectedStop = true;
-      forceStopTimer = setTimeout(() => {
-        const forceStopError = terminateProcessTree(child, true);
-        child.stdin.destroy();
-        child.stdout.destroy();
-        child.stderr.destroy();
-        child.unref();
-        const detail = forceStopError ? ` ${forceStopError}` : "";
-        rejectPromise(new Error(
-          `${name} did not stop within ${startupStopMs}ms; process ID ${child.pid}.${detail}`
-        ));
-      }, startupStopMs);
-    }, startupGraceMs);
+      const exitError = new Error(
+        `${name} exited during startup with code ${code ?? "none"} and signal ${signal ?? "none"}: ${output.trim()}`
+      );
+      if (hasPosixGroup() && isProcessRunning(-child.pid)) {
+        beginTeardown({ expected: false, failureError: exitError });
+      } else {
+        finish(exitError);
+      }
+    });
+
+    startupTimer = setTimeout(() => {
+      beginTeardown({ expected: true, failureError: null });
+    }, graceMs);
   });
 }
 
+function assertNativeExecutableRecorded(codebaseMemory, action = "verified") {
+  if (!/^[0-9a-f]{64}$/.test(codebaseMemory?.nativeExecutableSha256 || "")) {
+    fail(
+      `Installed codebase-memory-mcp state at ${codebaseMemory?.installPath || "unknown"} lacks recorded native executable integrity (pre-1.0.2 snapshot) and cannot be ${action}. ` +
+      "Re-establish a verified installation from the pinned package source via 'plan' and 'setup --confirm'."
+    );
+  }
+}
+
 async function validateInstalledSnapshot(snapshot) {
-  const codebase = validateCodebaseInstall(
+  assertNativeExecutableRecorded(snapshot.codebaseMemory, "verified");
+  const codebase = await validateCodebaseInstall(
     snapshot.codebaseMemory.installPath,
     snapshot.codebaseMemory.version
   );
   if (codebase.integrity !== snapshot.codebaseMemory.integrity ||
       codebase.entrypointSha256 !== snapshot.codebaseMemory.entrypointSha256) {
     fail("Installed codebase-memory-mcp integrity differs from Crow's recorded state.");
+  }
+  if (codebase.nativeExecutableSha256 !== snapshot.codebaseMemory.nativeExecutableSha256) {
+    fail(
+      "Installed codebase-memory-mcp native executable integrity differs from Crow's recorded state. " +
+      "Re-establish a verified installation from the pinned package source via 'plan' and 'setup --confirm'."
+    );
   }
   const servers = snapshot.serverCatalog.servers;
   if (snapshot.raven) {
@@ -2793,6 +2979,7 @@ function statusCommand(args) {
   const progress = readProgress(target.stateDir, state);
   console.log(JSON.stringify({
     configured: true, installed: true, ...state, stateDir: target.stateDir,
+    ...(state.codebaseMemory.nativeExecutableSha256 ? {} : { integrityMigrationRequired: true }),
     onboarding: progress, clientVerifiedServers: clientVerifiedServers(progress, state, clientConfigPath(args))
   }, null, 2));
 }
@@ -2916,7 +3103,7 @@ async function clientProofCommand(args) {
   });
 }
 
-function configCommand(args) {
+async function configCommand(args) {
   const action = args._[1];
   if (!["preview", "apply"].includes(action)) fail("Use config preview or config apply.");
   const target = paths(args);
@@ -2929,8 +3116,9 @@ function configCommand(args) {
     remote.map((server) => [server.id, { type: server.transport, url: server.url }])
   );
   if (includeManaged && !existsSync(target.state)) fail("Crow Raven setup is not configured.");
-  const configure = () => {
+  const configure = async () => {
     const state = includeManaged ? readState(target) : null;
+    if (state) await validateInstalledSnapshot(state);
     const progress = state ? readProgress(target.stateDir, state) : null;
     const configPath = clientConfigPath(args);
     const options = {
@@ -3270,7 +3458,7 @@ async function setupCommand(args) {
     try {
       await stageRavenRuntime(plan, target, servers, runtimeStagingPath);
 
-      const codebaseInstall = stageCodebaseMemory(codebaseInstallPath, codebaseVersion);
+      const codebaseInstall = await stageCodebaseMemory(codebaseInstallPath, codebaseVersion);
       if (codebaseInstall.stagingPath !== codebaseStagingPath) {
         fail("codebase-memory-mcp staging path differs from the promotion journal.");
       }
@@ -3284,6 +3472,15 @@ async function setupCommand(args) {
         await verifyPreparedInstallation(stagingFragment);
       } catch (error) {
         fail(error.message);
+      }
+      const verifiedCodebase = await validateCodebaseInstall(
+        codebaseInstall.stagingPath,
+        codebaseVersion
+      );
+      if (verifiedCodebase.integrity !== codebaseInstall.integrity ||
+          verifiedCodebase.entrypointSha256 !== codebaseInstall.entrypointSha256 ||
+          verifiedCodebase.nativeExecutableSha256 !== codebaseInstall.nativeExecutableSha256) {
+        fail("Staged codebase-memory-mcp integrity changed during startup verification.");
       }
       const runtimeTreeSha256 = runtimeStagingPath
         ? await sha256Tree(runtimeStagingPath, plan.delivery === "pinned-source")
@@ -3305,7 +3502,8 @@ async function setupCommand(args) {
           version: codebaseVersion,
           installPath: codebaseInstallPath,
           integrity: codebaseInstall.integrity,
-          entrypointSha256: codebaseInstall.entrypointSha256
+          entrypointSha256: codebaseInstall.entrypointSha256,
+          nativeExecutableSha256: codebaseInstall.nativeExecutableSha256
         },
         selectedServers: servers.map((server) => server.id),
         serverCatalog: plan.serverCatalog,
@@ -3478,6 +3676,9 @@ export {
   sha256Tree,
   startupInvocation,
   taskkillTerminationError,
+  terminateProcessTree,
+  validateCodebaseInstall,
+  validateInstalledSnapshot,
   validateReleaseCatalog,
   validateReleaseManifest,
   verifyStartup,
