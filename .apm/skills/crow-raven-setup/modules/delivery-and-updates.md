@@ -127,6 +127,35 @@ authentication. Rollback restores the retained definitions, so an older Windows
 definition may again need a separately approved upgrade for client-side module
 isolation. Credentials are never rolled back.
 
+### Native codebase-memory-mcp executable integrity in Crow 1.0.2
+
+Crow 1.0.2 records and verifies the SHA-256 digest of the installed
+`codebase-memory-mcp` native executable (`bin/codebase-memory-mcp` on POSIX and
+`bin/codebase-memory-mcp.exe` on Windows) alongside `package-lock.json`
+integrity and the `bin.js` shim across setup, freshness checks, verification,
+client activation, and rollback. Missing, non-regular-file, or modified native
+executables fail closed before reuse or promotion.
+
+Existing pre-1.0.2 snapshots that lack a recorded native executable digest
+remain readable by `status`, `update-check`, `plan`, and `setup`, but fail
+closed on `check`, `verify`, `credentials`, `client-proof`, `config`, and
+`rollback` to a pre-1.0.2 `previous` snapshot rather than trusting an
+unverified binary on disk. Re-establish a verified installation from the pinned
+npm package source with a newly reviewed `plan` (using
+`--codebase-memory-version <version>` to keep a specific version) and
+`setup --confirm`.
+
+Startup verification terminates its owned process tree on `SIGINT` or `SIGTERM`
+before restoring the original signal's normal exit behavior. Its temporary
+signal handlers are removed after verification succeeds or fails.
+On Linux, process-state checks distinguish live descendants from unreaped
+zombies, so a stopped tree does not time out merely because a container's PID 1
+has not reaped its exited processes.
+If procfs restrictions such as `hidepid` prevent verifying group membership,
+cleanup remains bounded and verification fails with an explicit liveness error.
+Unreadable PIDs are not assumed unrelated; no additional Linux utility is
+required. Retry in an environment that permits process-state inspection.
+
 ### Invocation checks
 
 Updates are checked at invocation time, not by a resident process:

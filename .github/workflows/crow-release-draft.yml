@@ -1,6 +1,7 @@
 name: Crow release draft
 
 on:
+  workflow_dispatch:
   workflow_run:
     workflows:
       - Crow asset validation
@@ -10,11 +11,12 @@ on:
       - main
 
 concurrency:
-  group: crow-release-draft-${{ github.event.workflow_run.head_sha }}
+  group: crow-release-draft-${{ github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: false
 
 permissions:
   contents: read
+  actions: read
 
 env:
   APM_INSTALLER_URL: https://raw.githubusercontent.com/microsoft/apm/a4fb4283c53fbef75078f38e017f430c3dbe1aea/install.sh
@@ -24,27 +26,103 @@ jobs:
   check_release_changes:
     name: Check release-relevant changes
     if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.repository.full_name == github.repository
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       has_release_changes: ${{ steps.changes.outputs.has_release_changes }}
+      commit_sha: ${{ steps.source.outputs.commit_sha }}
 
     steps:
-      - name: Check out exact validated commit
+      - name: Authorize release source before checkout
+        id: source
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: &authorize_release_source |
+          $ErrorActionPreference = 'Stop'
+          $event = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
+          $repository = $env:GITHUB_REPOSITORY
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          $api = "$env:GITHUB_API_URL/repos/$repository"
+          if ($env:GITHUB_REF -cne 'refs/heads/main' -or
+              $env:GITHUB_WORKFLOW_REF -cne "$repository/.github/workflows/crow-release-draft.yml@refs/heads/main") {
+            throw 'Release dispatch and workflow source must use refs/heads/main.'
+          }
+          if ($env:GITHUB_EVENT_NAME -ceq 'workflow_run') {
+            $run = $event.workflow_run
+            if ($run.event -cne 'push' -or $run.conclusion -cne 'success' -or
+                $run.head_branch -cne 'main' -or $run.repository.full_name -cne $repository -or
+                $run.head_repository.full_name -cne $repository) {
+              throw 'Release source must be a successful same-repository main push, not a pull request or fork.'
+            }
+            $commitSha = $run.head_sha
+            if ([string]$run.id -notmatch '^[0-9]+$') {
+              throw 'The validation run ID must be numeric.'
+            }
+          }
+          elseif ($env:GITHUB_EVENT_NAME -ceq 'workflow_dispatch') {
+            $commitSha = $env:GITHUB_SHA
+          }
+          else {
+            throw 'Unsupported release event.'
+          }
+          if ($commitSha -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'The release source must be a full 40-character commit SHA.'
+          }
+          if (($env:PREPARED_COMMIT_SHA -or $env:GITHUB_JOB -cin @('prepare', 'draft')) -and
+              $env:PREPARED_COMMIT_SHA -cne $commitSha) {
+            throw 'Prepared candidate SHA does not match the authorized release source.'
+          }
+          $main = Invoke-RestMethod -Uri "$api/git/ref/heads/main" -Headers $headers
+          if ($main.object.sha -cne $commitSha) {
+            throw 'main has advanced or the source SHA is not main. Validate and approve the new main commit instead.'
+          }
+          if ($env:GITHUB_EVENT_NAME -ceq 'workflow_run') {
+            $runs = @(Invoke-RestMethod -Uri "$api/actions/runs/$($run.id)" -Headers $headers)
+          }
+          else {
+            $response = Invoke-RestMethod -Uri "$api/actions/workflows/crow-assets.yml/runs?event=push&status=success&head_sha=$commitSha&per_page=100" -Headers $headers
+            $runs = @($response.workflow_runs)
+          }
+          $validatedRuns = @($runs | Where-Object {
+            $_.event -ceq 'push' -and $_.status -ceq 'completed' -and $_.conclusion -ceq 'success' -and
+            $_.head_branch -ceq 'main' -and $_.head_sha -ceq $commitSha -and
+            $_.repository.full_name -ceq $repository -and $_.head_repository.full_name -ceq $repository -and
+            $_.path -ceq '.github/workflows/crow-assets.yml'
+          })
+          if ($validatedRuns.Count -eq 0) {
+            throw 'No successful same-repository main push asset validation matches the exact release SHA.'
+          }
+          "commit_sha=$commitSha" >> $env:GITHUB_OUTPUT
+
+      - name: Check out trusted main
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify checked-out release commit
+        shell: pwsh
+        env:
+          AUTHORIZED_COMMIT_SHA: ${{ steps.source.outputs.commit_sha }}
+        run: &verify_release_checkout |
+          $ErrorActionPreference = 'Stop'
+          $actualCommit = git rev-parse --verify HEAD
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Could not resolve the checked-out release commit.'
+          }
+          if ($actualCommit -cne $env:AUTHORIZED_COMMIT_SHA) {
+            throw 'Checked-out main does not match the authorized release SHA. Validate and approve the current main commit instead.'
+          }
 
       - name: Detect release-relevant changes
         id: changes
         shell: pwsh
         env:
-          COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
+          COMMIT_SHA: ${{ steps.source.outputs.commit_sha }}
         run: |
           $parentSha = git rev-parse "$env:COMMIT_SHA^" 2>$null
           if ($LASTEXITCODE -eq 0) {
@@ -59,7 +137,7 @@ jobs:
               $_ -eq 'apm.yml' -or $_ -like '.apm/*' -or $_ -like 'collections/*'
             }
           )
-          $hasReleaseChanges = $releaseFiles.Count -gt 0
+          $hasReleaseChanges = $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -or $releaseFiles.Count -gt 0
 
           if ($hasReleaseChanges) {
             Write-Host 'Release-relevant changes detected:'
@@ -76,36 +154,35 @@ jobs:
     needs: check_release_changes
     if: >-
       needs.check_release_changes.result == 'success' &&
-      needs.check_release_changes.outputs.has_release_changes == 'true' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.repository.full_name == github.repository
+      needs.check_release_changes.outputs.has_release_changes == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
       version: ${{ steps.version.outputs.version }}
-      commit_sha: ${{ steps.context.outputs.commit_sha }}
+      commit_sha: ${{ steps.source.outputs.commit_sha }}
       notes_path: ${{ steps.notes.outputs.path }}
 
     steps:
-      - name: Resolve approved source
-        id: context
+      - name: Authorize release source before checkout
+        id: source
         shell: pwsh
         env:
-          VALIDATED_COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          $commitSha = $env:VALIDATED_COMMIT_SHA
-          if ($commitSha -notmatch '^[0-9a-fA-F]{40}$') {
-            throw 'The source commit must be a full 40-character SHA.'
-          }
-          "commit_sha=$commitSha" >> $env:GITHUB_OUTPUT
+          GH_TOKEN: ${{ github.token }}
+          PREPARED_COMMIT_SHA: ${{ needs.check_release_changes.outputs.commit_sha }}
+        run: *authorize_release_source
 
-      - name: Check out exact main commit
+      - name: Check out trusted main
         uses: actions/checkout@v5
         with:
-          ref: ${{ steps.context.outputs.commit_sha }}
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify checked-out release commit
+        shell: pwsh
+        env:
+          AUTHORIZED_COMMIT_SHA: ${{ steps.source.outputs.commit_sha }}
+        run: *verify_release_checkout
 
       - name: Read package version
         id: version
@@ -152,7 +229,7 @@ jobs:
         run: |
           & ./.apm/skills/crow-release/scripts/New-CrowReleaseDraft.ps1 `
             -Version '${{ steps.version.outputs.version }}' `
-            -CommitSha '${{ steps.context.outputs.commit_sha }}' `
+            -CommitSha '${{ steps.source.outputs.commit_sha }}' `
             -ReleaseNotesPath '${{ steps.notes.outputs.path }}' `
             -OutputDirectory ./build/crow-release-candidate `
             -PrepareOnly
@@ -182,12 +259,58 @@ jobs:
       actions: read
 
     steps:
-      - name: Check out exact approved commit
+      - name: Authorize release source before checkout
+        id: source
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREPARED_COMMIT_SHA: ${{ needs.prepare.outputs.commit_sha }}
+        run: *authorize_release_source
+
+      - name: Require release environment protection before candidate code
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED_COMMIT_SHA: ${{ steps.source.outputs.commit_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          $api = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY"
+          $environment = Invoke-RestMethod -Uri "$api/environments/release" -Headers $headers
+          $rules = @($environment.protection_rules | Where-Object { $_.type -ceq 'required_reviewers' })
+          if ($rules.Count -ne 1 -or $rules[0].prevent_self_review -cne $false) {
+            throw 'release requires CODEOWNER approval and prevent_self_review=false. Missing or unreadable protection must be corrected before retrying.'
+          }
+          $codeowners = Invoke-RestMethod -Uri "$api/contents/.github/CODEOWNERS?ref=$env:APPROVED_COMMIT_SHA" -Headers $headers
+          $text = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($codeowners.content))
+          $wildcardRules = @($text -split '\r?\n' | Where-Object { $_ -cmatch '^\*\s+' })
+          if ($wildcardRules.Count -eq 0) {
+            throw 'A wildcard CODEOWNERS rule is required for release reviewers.'
+          }
+          $ownerTokens = @($wildcardRules[-1].Split('#')[0].Trim() -split '\s+' | Select-Object -Skip 1)
+          if (@($ownerTokens | Where-Object { $_ -cnotmatch '^@[A-Za-z0-9-]+$' }).Count -gt 0) {
+            throw 'Release protection verification requires wildcard CODEOWNER users, not teams or unsupported owner syntax.'
+          }
+          $owners = @($ownerTokens | ForEach-Object { $_.Substring(1) })
+          $reviewers = @($rules[0].reviewers)
+          if ($reviewers.Count -eq 0 -or @($reviewers | Where-Object {
+              $_.type -cne 'User' -or $_.reviewer.login -notin $owners
+            }).Count -gt 0) {
+            throw 'Every required release reviewer must be a current wildcard CODEOWNER user.'
+          }
+
+      - name: Check out trusted main
         uses: actions/checkout@v5
         with:
-          ref: ${{ needs.prepare.outputs.commit_sha }}
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify checked-out release commit
+        shell: pwsh
+        env:
+          AUTHORIZED_COMMIT_SHA: ${{ steps.source.outputs.commit_sha }}
+        run: *verify_release_checkout
 
       - name: Download candidate metadata
         uses: actions/download-artifact@v5

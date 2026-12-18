@@ -80,10 +80,16 @@ The publish script requires an existing remote tag and uses `gh release create -
 
 The approval-gated draft workflow is implemented in
 [crow-release-draft.yml](../../../.github/workflows/crow-release-draft.yml).
-It follows successful main-branch asset validation, prepares a candidate from
+It follows successful same-repository main-push asset validation, prepares a candidate from
 the exact validated commit, pauses at the protected `release` environment, then
 rebuilds and creates a verified GitHub draft release after approval. Configure
-required reviewers for the `release` environment before enabling tag creation.
+required reviewers for the `release` environment before enabling tag creation:
+any current wildcard CODEOWNER user may approve, and self-review is allowed
+(`prevent_self_review=false`). The protected job checks the required reviewer
+configuration through
+the GitHub API before candidate checkout or execution and fails closed if
+protection is missing, unreadable, or inconsistent. An environment name alone
+is not an approval gate.
 The workflow uses
 [`New-CrowReleaseDraft.ps1`](scripts/New-CrowReleaseDraft.ps1) for deterministic
 version, provenance, packaging, checksum, tag, draft-release, and reviewed-note
@@ -95,7 +101,26 @@ tag push receives a scoped token only for the release step.
 ## Approval-gated draft release
 
 The implemented workflow uses `workflow_run` to identify
-the exact validated `main` commit. Before preparing a candidate, it compares
+the exact validated `main` commit. Each job independently checks, before
+candidate checkout or execution, that the event and authoritative validation
+run describe a successful, completed `push` from this repository's own `main`,
+with the expected asset-validation workflow and exact commit SHA. Fork and
+pull-request validation runs cannot authorize release execution, even when
+their head branch is named `main`. The prepared SHA is bound to the protected
+job; if `main` advances while approval is pending, the workflow fails explicitly
+and requires validation and approval of the new commit instead.
+
+Every checkout uses the fixed trusted `refs/heads/main` ref, never a step-output
+revision. Immediately after checkout, each job compares `HEAD` with its
+independently authorized SHA before executing candidate code. A mismatch or
+failed Git lookup stops the job, including when `main` advances during checkout.
+
+Manual `workflow_dispatch` is allowed only from `refs/heads/main` and requires
+an already successful same-repository main-push asset-validation run for that
+exact SHA. It deliberately retries preparation even when the latest commit
+has no release-relevant file changes.
+
+For automatic runs, before preparing a candidate, it compares
 that commit with its first parent and continues only when `apm.yml` or a file
 under `.apm/` changed, including packaged skill and agent documentation.
 Changes limited to files outside those paths, such as the top-level README,
@@ -106,8 +131,8 @@ artifacts. A protected `release` environment then requires an explicit
 maintainer approval before a second job:
 
 1. Confirms the approved version still matches `apm.yml` on `main`.
-2. Verifies the triggering run belongs to this repository, was completed
-   successfully for `main`, and has the exact approved commit SHA.
+2. Independently re-verifies main-push validation provenance, the exact approved
+   commit SHA, and the required environment protection before candidate code.
 3. Checks out that immutable commit SHA and rebuilds the ZIP, notes, and
    checksum in the protected job. Do not trust uploaded executable content as
    the release source; uploaded artifacts may be compared against the rebuild
@@ -178,7 +203,9 @@ treating the scan as successful.
 - SHA-256 checksum exists.
 - Any automated draft workflow is duplicate-safe, least-privilege, and stops
   before publication.
-- The approval-gated workflow checks out and rebuilds the exact validated
-  commit, and the `release` environment has required reviewers configured.
+- The approval-gated workflow authorizes same-repository main-push provenance
+  before candidate code, rebuilds the exact validated and approved commit,
+  and verifies current CODEOWNER reviewers and allowed self-review on the
+  `release` environment.
 - Publishing occurs only after explicit user approval.
 - The GitHub release and uploaded assets are verified after creation.

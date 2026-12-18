@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync
 } from "node:fs";
@@ -38,7 +39,11 @@ import {
   runCodebaseWindowsInstaller,
   sha256Tree,
   startupInvocation,
+  isProcessRunning,
   taskkillTerminationError,
+  terminateProcessTree,
+  validateCodebaseInstall,
+  validateInstalledSnapshot,
   validateReleaseCatalog,
   validateReleaseManifest,
   verifyStartup,
@@ -523,6 +528,7 @@ test("cached proofs use the persisted client kind and reject local entries for p
   try {
     const config = join(root, "mcp-config.json");
     const state = codebaseOnlyState(root);
+    writeCodebaseFixture(state.codebaseMemory);
     writeFileSync(join(root, "state.json"), JSON.stringify(state));
     const ids = ["codebase-memory-mcp"];
     const definition = state.managedFragment.mcpServers[ids[0]];
@@ -569,18 +575,7 @@ test("client proof records the explicitly selected kind for legacy ownership and
   const root = mkdtempSync(join(tmpdir(), "crow-proof-kind-"));
   try {
     const state = codebaseOnlyState(root);
-    const packagePath = join(state.codebaseMemory.installPath, "node_modules", "codebase-memory-mcp");
-    mkdirSync(packagePath, { recursive: true });
-    writeFileSync(join(packagePath, "bin.js"), "");
-    writeFileSync(join(packagePath, "package.json"), JSON.stringify({
-      name: "codebase-memory-mcp", version: state.codebaseMemory.version
-    }));
-    writeFileSync(join(state.codebaseMemory.installPath, "package-lock.json"), JSON.stringify({
-      packages: { "node_modules/codebase-memory-mcp": {
-        version: state.codebaseMemory.version, integrity: state.codebaseMemory.integrity
-      } }
-    }));
-    state.codebaseMemory.entrypointSha256 = createHash("sha256").update("").digest("hex");
+    writeCodebaseFixture(state.codebaseMemory);
     writeFileSync(join(root, "state.json"), JSON.stringify(state));
     const config = join(root, "mcp-config.json");
     writeFileSync(config, JSON.stringify(state.managedFragment));
@@ -846,6 +841,7 @@ test("client-applied ownership survives multiple installed generations before th
   const root = mkdtempSync(join(tmpdir(), "crow-applied-"));
   try {
     const state = codebaseOnlyState(root);
+    writeCodebaseFixture(state.codebaseMemory);
     const statePath = join(root, "state.json");
     const config = join(root, "mcp-config.json");
     mkdirSync(root, { recursive: true });
@@ -859,6 +855,7 @@ test("client-applied ownership survives multiple installed generations before th
       const previous = JSON.parse(readFileSync(statePath, "utf8"));
       const next = { ...previous, previous: { ...previous, previous: undefined },
         codebaseMemory: { ...previous.codebaseMemory, installPath: previous.codebaseMemory.installPath + suffix } };
+      writeCodebaseFixture(next.codebaseMemory);
       next.managedFragment = createFragment(null, [], next.codebaseMemory.installPath, next.delivery, false);
       writeFileSync(statePath, JSON.stringify(next));
     }
@@ -1114,6 +1111,7 @@ test("CLI dry-run plans and merges only a temporary client configuration", () =>
   assert.equal(plan.status, 0, plan.stderr);
   assert.match(JSON.parse(plan.stdout).planSha256, /^[a-f0-9]{64}$/);
   const state = codebaseOnlyState(stateDir);
+  writeCodebaseFixture(state.codebaseMemory);
   writeFileSync(join(stateDir, "state.json"), JSON.stringify(state));
   writeFileSync(join(stateDir, "mcp-fragment.json"), JSON.stringify(state.managedFragment));
   const config = join(root, "mcp-config.json");
@@ -1143,10 +1141,11 @@ test("CLI upgrade and rollback adopt migrated local entries from verified prior 
   const stateDir = join(root, "state");
   mkdirSync(stateDir);
   const state = codebaseOnlyState(stateDir);
+  writeCodebaseFixture(state.codebaseMemory);
   const oldSnapshot = {
     delivery: state.delivery,
     raven: state.raven,
-    codebaseMemory: state.codebaseMemory,
+    codebaseMemory: { ...state.codebaseMemory },
     selectedServers: state.selectedServers,
     serverCatalog: state.serverCatalog,
     managedFragment: state.managedFragment
@@ -1158,6 +1157,7 @@ test("CLI upgrade and rollback adopt migrated local entries from verified prior 
     ...state.codebaseMemory,
     installPath: join(stateDir, "codebase-memory", "0.11.0-11111111-1111-1111-1111-111111111111")
   };
+  writeCodebaseFixture(state.codebaseMemory);
   state.managedFragment = createFragment(
     null, [], state.codebaseMemory.installPath, "codebase-memory-only", false
   );
@@ -1236,7 +1236,8 @@ function codebaseOnlyState(stateDir) {
       version: "0.11.0",
       installPath,
       integrity: `sha512-${Buffer.from("integrity").toString("base64")}`,
-      entrypointSha256: "a".repeat(64)
+      entrypointSha256: "a".repeat(64),
+      nativeExecutableSha256: "e".repeat(64)
     },
     selectedServers: [],
     serverCatalog: {
@@ -1254,6 +1255,33 @@ function codebaseOnlyState(stateDir) {
     lastCheckedAt: new Date().toISOString(),
     previous: null
   };
+}
+
+function writeCodebaseFixture(codebaseMemory, binaryContent = "synthetic-native-binary") {
+  const packagePath = join(codebaseMemory.installPath, "node_modules", "codebase-memory-mcp");
+  const binDir = join(packagePath, "bin");
+  const binaryPath = join(
+    binDir,
+    process.platform === "win32" ? "codebase-memory-mcp.exe" : "codebase-memory-mcp"
+  );
+  mkdirSync(binDir, { recursive: true });
+  writeFileSync(join(packagePath, "bin.js"), "");
+  writeFileSync(binaryPath, binaryContent);
+  writeFileSync(join(packagePath, "package.json"), JSON.stringify({
+    name: "codebase-memory-mcp",
+    version: codebaseMemory.version
+  }));
+  writeFileSync(join(codebaseMemory.installPath, "package-lock.json"), JSON.stringify({
+    packages: {
+      "node_modules/codebase-memory-mcp": {
+        version: codebaseMemory.version,
+        integrity: codebaseMemory.integrity
+      }
+    }
+  }));
+  codebaseMemory.entrypointSha256 = createHash("sha256").update("").digest("hex");
+  codebaseMemory.nativeExecutableSha256 = createHash("sha256").update(binaryContent).digest("hex");
+  return binaryPath;
 }
 
 function bundledRavenState(stateDir) {
@@ -1373,6 +1401,7 @@ test("mixed remote and managed merges require explicit selection and a matching 
   assert.match(missing.stderr, /not configured/);
   mkdirSync(stateDir);
   const state = codebaseOnlyState(stateDir);
+  writeCodebaseFixture(state.codebaseMemory);
   writeFileSync(join(stateDir, "state.json"), JSON.stringify(state));
   const remoteOnly = run(["config", "preview", ...options], undefined, env);
   assert.equal(remoteOnly.status, 0, remoteOnly.stderr);
@@ -1407,6 +1436,7 @@ test("empty remote selections cannot preview or apply the local managed fragment
   const stateDir = join(root, "state");
   mkdirSync(stateDir);
   const state = codebaseOnlyState(stateDir);
+  writeCodebaseFixture(state.codebaseMemory);
   const stateBytes = JSON.stringify(state);
   const statePath = join(stateDir, "state.json");
   writeFileSync(statePath, stateBytes);
@@ -3031,4 +3061,588 @@ test("catalog has unique IDs, safe entrypoints, and selection metadata", () => {
     assert.equal(typeof server.authentication, "string");
     assert.equal(typeof server.securityStatus, "string");
   }
+});
+
+test("codebase-memory-mcp validation records native executable digest and fails closed on tampering or missing binary", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-native-integrity-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = codebaseOnlyState(root);
+  const binaryPath = writeCodebaseFixture(state.codebaseMemory, "verified-native-binary-v1");
+  writeFileSync(join(root, "state.json"), JSON.stringify(state));
+
+  const validated = await validateCodebaseInstall(
+    state.codebaseMemory.installPath,
+    state.codebaseMemory.version
+  );
+  assert.equal(validated.nativeExecutableSha256, state.codebaseMemory.nativeExecutableSha256);
+  await validateInstalledSnapshot(state);
+
+  writeFileSync(binaryPath, "tampered-native-binary");
+  const tamperedCheck = run(["check", "--state-dir", root]);
+  assert.equal(tamperedCheck.status, 1);
+  assert.match(tamperedCheck.stderr, /native executable integrity differs/);
+  assert.match(tamperedCheck.stderr, /plan.*setup --confirm/);
+
+  unlinkSync(binaryPath);
+  const missingCheck = run(["check", "--state-dir", root]);
+  assert.equal(missingCheck.status, 1);
+  assert.match(missingCheck.stderr, /native executable is missing or not a regular file/);
+
+  const targetFile = join(root, "redirected-binary");
+  writeFileSync(targetFile, "verified-native-binary-v1");
+  let symlinkCreated = false;
+  try {
+    symlinkSync(targetFile, binaryPath);
+    symlinkCreated = true;
+  } catch (error) {
+    if (!["EPERM", "EACCES"].includes(error.code)) throw error;
+    mkdirSync(binaryPath);
+  }
+  const nonRegularCheck = run(["check", "--state-dir", root]);
+  assert.equal(nonRegularCheck.status, 1);
+  assert.match(
+    nonRegularCheck.stderr,
+    /native executable is missing or not a regular file/,
+    symlinkCreated ? "symlink must be rejected" : "directory must be rejected"
+  );
+});
+
+test("rollback fails closed when previous native executable is tampered, missing, or unrecorded", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-rollback-native-integrity-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const current = codebaseOnlyState(root);
+  writeCodebaseFixture(current.codebaseMemory, "current-binary");
+
+  const previous = codebaseOnlyState(root);
+  previous.codebaseMemory.installPath = join(
+    root,
+    "codebase-memory",
+    "0.11.0-11111111-1111-1111-1111-111111111111"
+  );
+  previous.managedFragment = createFragment(
+    null, [], previous.codebaseMemory.installPath, "codebase-memory-only", false
+  );
+  const previousBinaryPath = writeCodebaseFixture(previous.codebaseMemory, "previous-verified-binary");
+
+  const state = {
+    ...current,
+    previous: {
+      delivery: previous.delivery,
+      raven: previous.raven,
+      codebaseMemory: previous.codebaseMemory,
+      selectedServers: previous.selectedServers,
+      serverCatalog: previous.serverCatalog,
+      managedFragment: previous.managedFragment
+    }
+  };
+  const statePath = join(root, "state.json");
+  const fragmentPath = join(root, "mcp-fragment.json");
+  writeFileSync(statePath, JSON.stringify(state));
+  writeFileSync(fragmentPath, JSON.stringify(state.managedFragment));
+  const originalState = readFileSync(statePath, "utf8");
+  const originalFragment = readFileSync(fragmentPath, "utf8");
+
+  writeFileSync(previousBinaryPath, "tampered-previous-binary");
+  const tamperedRollback = run(["rollback", "--state-dir", root, "--confirm"]);
+  assert.equal(tamperedRollback.status, 1);
+  assert.match(tamperedRollback.stderr, /native executable integrity differs/);
+  assert.equal(readFileSync(statePath, "utf8"), originalState);
+  assert.equal(readFileSync(fragmentPath, "utf8"), originalFragment);
+
+  unlinkSync(previousBinaryPath);
+  const missingRollback = run(["rollback", "--state-dir", root, "--confirm"]);
+  assert.equal(missingRollback.status, 1);
+  assert.match(missingRollback.stderr, /native executable is missing or not a regular file/);
+  assert.equal(readFileSync(statePath, "utf8"), originalState);
+
+  writeCodebaseFixture(previous.codebaseMemory, "previous-verified-binary");
+  delete state.previous.codebaseMemory.nativeExecutableSha256;
+  const legacyStateJson = JSON.stringify(state);
+  writeFileSync(statePath, legacyStateJson);
+  const legacyRollback = run(["rollback", "--state-dir", root, "--confirm"]);
+  assert.equal(legacyRollback.status, 1);
+  assert.match(legacyRollback.stderr, /lacks recorded native executable integrity \(pre-1\.0\.2 snapshot\)/);
+  assert.match(legacyRollback.stderr, /plan.*setup --confirm/);
+  assert.equal(readFileSync(statePath, "utf8"), legacyStateJson);
+  assert.equal(readFileSync(fragmentPath, "utf8"), originalFragment);
+});
+
+test("pre-1.0.2 state without native executable digest allows recovery planning while failing closed on reuse", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-legacy-native-state-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = codebaseOnlyState(root);
+  writeCodebaseFixture(state.codebaseMemory, "unverified-pre-1.0.2-binary");
+  delete state.codebaseMemory.nativeExecutableSha256;
+  writeFileSync(join(root, "state.json"), JSON.stringify(state));
+  const config = join(root, "mcp-config.json");
+  writeFileSync(config, JSON.stringify(state.managedFragment));
+
+  const status = run(["status", "--state-dir", root]);
+  assert.equal(status.status, 0, status.stderr);
+  assert.equal(JSON.parse(status.stdout).integrityMigrationRequired, true);
+
+  const updateCheck = await checkCrowUpdates({
+    stateDir: join(root, "update-check"),
+    setupStateDir: root,
+    now: Date.now() + 60_000,
+    getCurrentVersion: () => "1.0.2",
+    getLatestVersion: () => "1.0.2",
+    getLatestCodebaseVersion: () => "0.12.0"
+  });
+  assert.equal(updateCheck.checked, true);
+  assert.deepEqual(updateCheck.updates.map((update) => update.component), ["codebaseMemory"]);
+
+  const planned = run([
+    "plan", "--no-raven", "--codebase-memory-version", "0.11.0", "--state-dir", root
+  ]);
+  assert.equal(planned.status, 0, planned.stderr);
+
+  for (const args of [
+    ["check", "--state-dir", root],
+    ["verify", "--state-dir", root, "--confirm"],
+    ["client-proof", "--state-dir", root, "--client", "copilot", "--config", config, "--servers", "codebase-memory-mcp", "--confirm"],
+    ["config", "preview", "--state-dir", root, "--client", "copilot", "--config", config]
+  ]) {
+    const blocked = run(args);
+    assert.equal(blocked.status, 1, args.join(" "));
+    assert.match(blocked.stderr, /lacks recorded native executable integrity \(pre-1\.0\.2 snapshot\)/);
+    assert.match(blocked.stderr, /plan.*setup --confirm/);
+  }
+});
+
+test("onboarding installationKey invalidates cached results when native executable digest changes", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-onboarding-native-key-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = codebaseOnlyState(root);
+  const progress = readProgress(root, state);
+  acceptVerification(progress, [], { results: {} });
+  progress.results.jira = { status: "authenticated", protocol: true, checkedAt: new Date().toISOString() };
+  saveProgress(root, progress);
+  assert.equal(readProgress(root, state).results.jira.status, "authenticated");
+  const modified = structuredClone(state);
+  modified.codebaseMemory.nativeExecutableSha256 = "f".repeat(64);
+  assert.notEqual(installationKey(modified), installationKey(state));
+  assert.deepEqual(readProgress(root, modified).results, {});
+});
+
+test("terminateProcessTree isolates POSIX process groups and rejects unsafe PIDs", () => {
+  const signals = [];
+  const mockKill = (target, signal) => {
+    signals.push([target, signal]);
+  };
+  const liveChild = { pid: 4242, exitCode: null, signalCode: null, kill: () => true };
+  assert.equal(terminateProcessTree(liveChild, false, { platform: "linux", kill: mockKill }), null);
+  assert.equal(terminateProcessTree(liveChild, true, { platform: "darwin", kill: mockKill }), null);
+  assert.deepEqual(signals, [[-4242, "SIGTERM"], [-4242, "SIGKILL"]]);
+
+  for (const badPid of [undefined, null, 0, -1, -42, 1, process.pid, 1.5]) {
+    const refused = terminateProcessTree({ pid: badPid }, false, {
+      platform: "linux",
+      kill: () => assert.fail(`must not signal unsafe PID ${String(badPid)}`)
+    });
+    assert.match(refused, /unavailable/);
+  }
+
+  const exitedChild = { pid: 4343, exitCode: 0, signalCode: null, kill: () => assert.fail("should not fall back after exit") };
+  assert.equal(terminateProcessTree(exitedChild, false, {
+    platform: "linux",
+    kill: () => { throw Object.assign(new Error("ESRCH"), { code: "ESRCH" }); }
+  }), null);
+
+  const denied = terminateProcessTree(liveChild, false, {
+    platform: "linux",
+    kill: () => { throw Object.assign(new Error("EPERM"), { code: "EPERM" }); }
+  });
+  assert.match(denied, /could not be signaled \(EPERM\)/);
+});
+
+test("Linux startup liveness ignores zombie-only groups but retains live and stopped descendants", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-linux-process-state-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const writeStat = (pid, state, group) => {
+    mkdirSync(join(root, String(pid)), { recursive: true });
+    writeFileSync(join(root, String(pid), "stat"), `${pid} (fixture ) with spaces) ${state} 1 ${group} 0\n`);
+  };
+  const options = { platform: "linux", procRoot: root, kill: () => {} };
+  writeStat(4242, "Z", 4242);
+  writeStat(4243, "X", 4242);
+  writeStat(4244, "S", 9999);
+  assert.equal(isProcessRunning(-4242, options), false);
+  assert.equal(isProcessRunning(4242, options), false);
+  writeStat(4243, "S", 4242);
+  assert.equal(isProcessRunning(-4242, options), true);
+  assert.equal(isProcessRunning(4243, options), true);
+  writeStat(4243, "T", 4242);
+  assert.equal(isProcessRunning(-4242, options), true);
+});
+
+test("Linux startup liveness handles exiting processes and rejects unreadable process state", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-linux-process-race-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "4242"));
+  const options = { platform: "linux", procRoot: root, kill: () => {} };
+  assert.equal(isProcessRunning(-4242, options), false);
+  assert.equal(isProcessRunning(4242, options), false);
+  writeFileSync(join(root, "4242", "stat"), "invalid process state");
+  assert.throws(() => isProcessRunning(-4242, options), /Could not read Linux process state/);
+});
+
+test("startup verification bounds cleanup and rejects unreadable group membership from exit and timer callbacks", {
+  timeout: 15000
+}, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-startup-unreadable-group-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const command of ["setInterval(() => {}, 1000)", "process.exit(3)"]) {
+    const inspectionError = Object.assign(new Error("EACCES"), { code: "EACCES" });
+    const previous = ["SIGINT", "SIGTERM"].map((signal) => process.listeners(signal));
+    const stopMs = 80;
+    const forceTeardownWaitMs = 60;
+    let childPid;
+    const started = performance.now();
+    await assert.rejects(verifyStartup(
+      "unreadable-group fixture", process.execPath, ["-e", command], root,
+      {
+        graceMs: command.startsWith("process.exit") ? 2000 : 50,
+        stopMs,
+        forceTeardownWaitMs,
+        processGroupIsRunning: (pid) => {
+          childPid = pid;
+          throw inspectionError;
+        }
+      }
+    ), (error) => {
+      assert.match(error.message, /process group \d+ liveness could not be verified \(EACCES\)/);
+      assert.equal(error.cause, inspectionError);
+      if (command.startsWith("process.exit")) assert.match(error.message, /exited during startup/);
+      return true;
+    });
+    const elapsed = performance.now() - started;
+    assert.ok(elapsed >= stopMs + forceTeardownWaitMs - 5, "must complete bounded teardown before rejecting");
+    assert.ok(elapsed < 5000, "must not wait indefinitely for unreadable membership");
+    assert.equal(isProcessRunning(childPid), false, "the owned launcher must be stopped");
+    assert.deepEqual(process.listeners("SIGINT"), previous[0]);
+    assert.deepEqual(process.listeners("SIGTERM"), previous[1]);
+  }
+});
+
+test("startup verification can confirm cleanup after a transient group inspection failure", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-startup-transient-group-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let probes = 0;
+  await verifyStartup("transient-group fixture", process.execPath, ["-e", "setInterval(() => {}, 1000)"], root, {
+    graceMs: 50,
+    stopMs: 1000,
+    processGroupIsRunning: () => {
+      probes += 1;
+      if (probes === 1) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+      return false;
+    }
+  });
+  assert.ok(probes >= 2, "cleanup must be positively verified after the failed inspection");
+});
+
+test("startup verification removes interruption handlers after success and failure", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-startup-signal-listeners-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const args of [
+    { command: process.execPath, args: ["-e", "setInterval(() => {}, 1000)"], fails: false },
+    { command: process.execPath, args: ["-e", "process.exit(3)"], fails: true },
+    { command: join(root, "does-not-exist"), args: [], fails: true }
+  ]) {
+    const signals = ["SIGINT", "SIGTERM"];
+    const previous = signals.map((signal) => process.listeners(signal));
+    const outcome = verifyStartup("signal-listener fixture", args.command, args.args, root, {
+      graceMs: args.fails ? 2000 : 200,
+      stopMs: 1000
+    }).then(() => null, (error) => error);
+    try {
+      for (let index = 0; index < signals.length; index += 1) {
+        assert.equal(process.listenerCount(signals[index]), previous[index].length + 1);
+      }
+      const error = await outcome;
+      if (args.fails) assert.ok(error instanceof Error);
+      else assert.equal(error, null);
+      for (let index = 0; index < signals.length; index += 1) {
+        assert.deepEqual(process.listeners(signals[index]), previous[index]);
+      }
+    } finally {
+      await outcome;
+    }
+  }
+});
+
+test("startup verification stops owned processes before restoring each interruption signal", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-startup-signal-cleanup-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const kill = process.kill;
+  const restored = [];
+  t.mock.method(process, "kill", (pid, signal) => {
+    if (pid === process.pid) {
+      assert.ok(["SIGINT", "SIGTERM"].includes(signal), "must not terminate the test runner");
+      restored.push(signal);
+      return true;
+    }
+    return kill.call(process, pid, signal);
+  });
+
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    const previous = ["SIGINT", "SIGTERM"].map((name) => process.listeners(name));
+    const outcome = verifyStartup(
+      "interrupted-startup fixture", process.execPath, ["-e", "setInterval(() => {}, 1000)"], root,
+      { graceMs: 2000, stopMs: 1000 }
+    ).then(() => null, (error) => error);
+    try {
+      const index = signal === "SIGINT" ? 0 : 1;
+      const handlers = process.listeners(signal).filter((handler) => !previous[index].includes(handler));
+      assert.equal(handlers.length, 1);
+      handlers[0](signal);
+      assert.equal(restored.at(-1), signal);
+      assert.deepEqual(process.listeners("SIGINT"), previous[0]);
+      assert.deepEqual(process.listeners("SIGTERM"), previous[1]);
+      assert.match((await outcome)?.message || "", /exited during startup/);
+    } finally {
+      await outcome;
+    }
+  }
+  assert.deepEqual(restored, ["SIGINT", "SIGTERM"]);
+});
+
+test("POSIX startup verification preserves interruption exit signals and removes descendants", {
+  skip: process.platform === "win32",
+  timeout: 15000
+}, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-posix-interruption-"));
+  const trackedPids = [];
+  const pidPaths = [];
+  const groupPidPaths = [];
+  const readPid = (path) => {
+    if (!existsSync(path)) return null;
+    const pid = Number(readFileSync(path, "utf8").trim());
+    return Number.isInteger(pid) && pid > 1 && pid !== process.pid ? pid : null;
+  };
+  const isAlive = (pid) => isProcessRunning(pid);
+  t.after(() => {
+    const targets = new Set([
+      ...groupPidPaths.map(readPid).filter(Boolean).map((pid) => -pid),
+      ...trackedPids,
+      ...pidPaths.map(readPid).filter(Boolean)
+    ]);
+    for (const pid of targets) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch (error) {
+        if (error.code !== "ESRCH") throw error;
+      }
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    const launcherPidPath = join(root, `${signal}-launcher.pid`);
+    const descendantPidPath = join(root, `${signal}-descendant.pid`);
+    pidPaths.push(launcherPidPath, descendantPidPath);
+    groupPidPaths.push(launcherPidPath);
+    const launcher = join(root, `${signal}-launcher.mjs`);
+    writeFileSync(launcher, `
+      import { spawn } from "node:child_process";
+      import { writeFileSync } from "node:fs";
+      writeFileSync(${JSON.stringify(launcherPidPath)}, String(process.pid));
+      spawn(process.execPath, ["-e", "require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000);", ${JSON.stringify(descendantPidPath)}], { stdio: "ignore" });
+      setInterval(() => {}, 1000);
+    `);
+    const supervisor = spawn(process.execPath, ["--input-type=module", "-e", `
+      import { verifyStartup } from ${JSON.stringify(new URL("./crow-raven-setup.mjs", import.meta.url).href)};
+      await verifyStartup("interruption fixture", process.execPath, [${JSON.stringify(launcher)}], ${JSON.stringify(root)}, { graceMs: 30000 });
+    `], { stdio: ["ignore", "ignore", "pipe"] });
+    trackedPids.push(supervisor.pid);
+    let diagnostics = "";
+    supervisor.stderr.on("data", (chunk) => { diagnostics += chunk; });
+    const exited = new Promise((resolveExit, rejectExit) => {
+      supervisor.once("error", rejectExit);
+      supervisor.once("exit", (code, exitSignal) => resolveExit({ code, signal: exitSignal }));
+    });
+    const readyBy = Date.now() + 5000;
+    while ((!readPid(launcherPidPath) || !readPid(descendantPidPath)) && Date.now() < readyBy) {
+      await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+    }
+    const ownedPids = [readPid(launcherPidPath), readPid(descendantPidPath)];
+    assert.ok(ownedPids.every(Boolean), diagnostics);
+    trackedPids.push(...ownedPids);
+    assert.equal(supervisor.kill(signal), true);
+    assert.deepEqual(await exited, { code: null, signal }, diagnostics);
+    const stoppedBy = Date.now() + 3000;
+    while (ownedPids.some(isAlive) && Date.now() < stoppedBy) {
+      await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+    }
+    assert.equal(ownedPids.some(isAlive), false, `${signal} left an owned process running`);
+  }
+});
+
+test("POSIX startup verification cleans up isolated process group on success, early parent exit, and SIGTERM-ignoring descendants", {
+  skip: process.platform === "win32"
+}, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-posix-process-tree-"));
+  const trackedPids = [];
+  t.after(() => {
+    for (const pid of trackedPids) {
+      try { process.kill(pid, "SIGKILL"); } catch {}
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const waitForPidFile = async (path) => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (existsSync(path)) {
+        const content = readFileSync(path, "utf8").trim();
+        if (/^\d+$/.test(content)) {
+          const pid = Number(content);
+          trackedPids.push(pid);
+          return pid;
+        }
+      }
+      await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+    }
+    assert.fail(`Timed out waiting for PID file ${path}`);
+  };
+
+  // 1. Successful startup cleanup terminates launcher and grandchild in isolated process group.
+  const successLauncherPidPath = join(root, "success-launcher.pid");
+  const successChildPidPath = join(root, "success-child.pid");
+  const successScript = join(root, "success-launcher.mjs");
+  writeFileSync(successScript, `
+    import { spawn } from "node:child_process";
+    import { writeFileSync } from "node:fs";
+    writeFileSync(${JSON.stringify(successLauncherPidPath)}, String(process.pid));
+    const child = spawn(process.execPath, ["-e", "require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000);", ${JSON.stringify(successChildPidPath)}], { stdio: "ignore" });
+    setInterval(() => {}, 1000);
+  `);
+  const successRun = verifyStartup("POSIX process-tree fixture", process.execPath, [successScript], root, {
+    graceMs: 800,
+    stopMs: 1000
+  });
+  const successLauncherPid = await waitForPidFile(successLauncherPidPath);
+  const successChildPid = await waitForPidFile(successChildPidPath);
+  assert.notEqual(successLauncherPid, process.pid);
+  const ps = spawnSync("ps", ["-o", "pgid=", "-p", String(successChildPid)], { encoding: "utf8" });
+  if (ps.status === 0 && ps.stdout.trim()) {
+    assert.equal(Number(ps.stdout.trim()), successLauncherPid);
+  }
+  await successRun;
+  assert.equal(isProcessRunning(successLauncherPid), false);
+  assert.equal(isProcessRunning(successChildPid), false);
+
+  // 2. Early parent exit still tears down surviving descendants before rejecting.
+  const earlyChildPidPath = join(root, "early-child.pid");
+  const earlyScript = join(root, "early-launcher.mjs");
+  writeFileSync(earlyScript, `
+    import { spawn } from "node:child_process";
+    import { existsSync } from "node:fs";
+    spawn(process.execPath, ["-e", "require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000);", ${JSON.stringify(earlyChildPidPath)}], { stdio: "ignore" });
+    const deadline = Date.now() + 3000;
+    while (!existsSync(${JSON.stringify(earlyChildPidPath)}) && Date.now() < deadline) {}
+    process.exit(0);
+  `);
+  await assert.rejects(
+    verifyStartup("POSIX early-exit fixture", process.execPath, [earlyScript], root, {
+      graceMs: 2000,
+      stopMs: 500
+    }),
+    /exited during startup with code 0/
+  );
+  const earlyChildPid = Number(readFileSync(earlyChildPidPath, "utf8").trim());
+  trackedPids.push(earlyChildPid);
+  assert.equal(isProcessRunning(earlyChildPid), false);
+
+  // 3. SIGTERM-ignoring descendant triggers bounded SIGKILL teardown.
+  const stubbornChildPidPath = join(root, "stubborn-child.pid");
+  const stubbornScript = join(root, "stubborn-launcher.mjs");
+  writeFileSync(stubbornScript, `
+    import { spawn } from "node:child_process";
+    spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000);", ${JSON.stringify(stubbornChildPidPath)}], { stdio: "ignore" });
+    setInterval(() => {}, 1000);
+  `);
+  const stubbornRun = verifyStartup("POSIX force-kill fixture", process.execPath, [stubbornScript], root, {
+    graceMs: 800,
+    stopMs: 200,
+    forceTeardownWaitMs: 500
+  });
+  const stubbornChildPid = await waitForPidFile(stubbornChildPidPath);
+  await assert.rejects(stubbornRun, /did not stop within 200ms/);
+  assert.equal(isProcessRunning(stubbornChildPid), false);
+
+  // 4. Spawn error fails cleanly.
+  await assert.rejects(
+    verifyStartup("POSIX missing executable", join(root, "does-not-exist"), [], root, {
+      graceMs: 200,
+      stopMs: 200
+    }),
+    /could not start/
+  );
+});
+
+test("Windows startup verification rejects early launcher exit cleanly", {
+  skip: process.platform !== "win32"
+}, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-win-early-exit-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const launcher = join(root, "early-exit.cmd");
+  writeFileSync(launcher, "@exit /b 3\r\n");
+  await assert.rejects(
+    verifyStartup("Windows early-exit fixture", launcher, [], root, {
+      graceMs: 2000,
+      stopMs: 500
+    }),
+    /exited during startup with code 3/
+  );
+});
+
+test("config preview and apply fail closed when native executable is tampered or missing and leave target unchanged", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-config-native-integrity-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const stateDir = join(root, "state");
+  mkdirSync(stateDir);
+  const state = codebaseOnlyState(stateDir);
+  const binaryPath = writeCodebaseFixture(state.codebaseMemory, "verified-config-binary");
+  writeFileSync(join(stateDir, "state.json"), JSON.stringify(state));
+
+  const configPath = join(root, "mcp-config.json");
+  const initialConfig = JSON.stringify({ mcpServers: { existing: { command: "keep", args: [] } } });
+  writeFileSync(configPath, initialConfig);
+  const options = ["--state-dir", stateDir, "--client", "copilot", "--config", configPath];
+
+  const validPreview = run(["config", "preview", ...options]);
+  assert.equal(validPreview.status, 0, validPreview.stderr);
+  const approval = JSON.parse(validPreview.stdout).approvalSha256;
+
+  writeFileSync(binaryPath, "tampered-config-binary");
+  const tamperedPreview = run(["config", "preview", ...options]);
+  assert.equal(tamperedPreview.status, 1);
+  assert.match(tamperedPreview.stderr, /native executable integrity differs/);
+  const tamperedApply = run(["config", "apply", ...options, "--approval-sha256", approval, "--confirm"]);
+  assert.equal(tamperedApply.status, 1);
+  assert.match(tamperedApply.stderr, /native executable integrity differs/);
+  assert.equal(readFileSync(configPath, "utf8"), initialConfig);
+  assert.equal(existsSync(join(stateDir, "onboarding.json")), false);
+
+  unlinkSync(binaryPath);
+  const missingPreview = run(["config", "preview", ...options]);
+  assert.equal(missingPreview.status, 1);
+  assert.match(missingPreview.stderr, /native executable is missing or not a regular file/);
+  const missingApply = run(["config", "apply", ...options, "--approval-sha256", approval, "--confirm"]);
+  assert.equal(missingApply.status, 1);
+  assert.match(missingApply.stderr, /native executable is missing or not a regular file/);
+  assert.equal(readFileSync(configPath, "utf8"), initialConfig);
+
+  writeCodebaseFixture(state.codebaseMemory, "verified-config-binary");
+  const restoredPreview = run(["config", "preview", ...options]);
+  assert.equal(restoredPreview.status, 0, restoredPreview.stderr);
+  const restoredApply = run([
+    "config", "apply", ...options,
+    "--approval-sha256", JSON.parse(restoredPreview.stdout).approvalSha256, "--confirm"
+  ]);
+  assert.equal(restoredApply.status, 0, restoredApply.stderr);
+  const merged = JSON.parse(readFileSync(configPath, "utf8")).mcpServers;
+  assert.deepEqual(merged.existing, { command: "keep", args: [] });
+  assert.deepEqual(merged["codebase-memory-mcp"], state.managedFragment.mcpServers["codebase-memory-mcp"]);
 });

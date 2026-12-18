@@ -3,7 +3,9 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $releaseScript = Join-Path $PSScriptRoot 'Publish-CrowRelease.ps1'
-$tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) "crow-release-tests-$([guid]::NewGuid())"
+$sourceRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
+$fixtureId = [guid]::NewGuid().ToString('N').Substring(0, 12)
+$tempRoot = Join-Path $sourceRoot "build\rg-$fixtureId"
 
 function Invoke-Git {
     param(

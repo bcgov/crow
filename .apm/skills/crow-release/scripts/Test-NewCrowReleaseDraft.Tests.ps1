@@ -3,9 +3,10 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $sourceRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../../..')).Path
-$tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) "crow-release-draft-tests-$([guid]::NewGuid())"
-$remoteRoot = Join-Path ([System.IO.Path]::GetTempPath()) "crow-release-draft-remote-$([guid]::NewGuid()).git"
-$reviewedNotesPath = Join-Path ([System.IO.Path]::GetTempPath()) "crow-release-notes-$([guid]::NewGuid()).md"
+$fixtureId = [guid]::NewGuid().ToString('N').Substring(0, 12)
+$tempRoot = Join-Path $sourceRoot "build\rd-$fixtureId"
+$remoteRoot = Join-Path $sourceRoot "build\rr-$fixtureId.git"
+$reviewedNotesPath = Join-Path $sourceRoot "build\rn-$fixtureId.md"
 $testVersion = (Get-Content (Join-Path $sourceRoot 'apm.yml') |
     Select-String '^version:' |
     ForEach-Object { $_.Line -replace '^version:\s*', '' }).Trim()
