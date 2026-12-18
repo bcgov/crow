@@ -145,6 +145,10 @@ npm package source with a newly reviewed `plan` (using
 `--codebase-memory-version <version>` to keep a specific version) and
 `setup --confirm`.
 
+Startup verification terminates its owned process tree on `SIGINT` or `SIGTERM`
+before restoring the original signal's normal exit behavior. Its temporary
+signal handlers are removed after verification succeeds or fails.
+
 ### Invocation checks
 
 Updates are checked at invocation time, not by a resident process:

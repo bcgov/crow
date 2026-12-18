@@ -2703,8 +2703,24 @@ async function verifyStartup(name, command, args, cwd, options = {}) {
 
     const cleanupOnExit = () => {
       if (!settled && Number.isInteger(child.pid) && child.pid > 1) {
-        terminateProcessTree(child, true);
+        return terminateProcessTree(child, true);
       }
+      return null;
+    };
+
+    const removeSignalHandlers = () => {
+      process.removeListener("SIGINT", cleanupOnSignal);
+      process.removeListener("SIGTERM", cleanupOnSignal);
+    };
+
+    // Node's default signal termination skips "exit" listeners.
+    const cleanupOnSignal = (signal) => {
+      const stopError = cleanupOnExit();
+      removeSignalHandlers();
+      if (stopError) {
+        console.error(`${name} process tree could not be stopped: ${stopError}`);
+      }
+      process.kill(process.pid, signal);
     };
 
     const finish = (error = null) => {
@@ -2715,6 +2731,7 @@ async function verifyStartup(name, command, args, cwd, options = {}) {
       if (forceStopTimer) clearTimeout(forceStopTimer);
       if (forceWaitTimer) clearTimeout(forceWaitTimer);
       process.removeListener("exit", cleanupOnExit);
+      removeSignalHandlers();
       destroyStdio();
       if (isTreeAlive()) child.unref();
       if (error) rejectPromise(error);
@@ -2787,6 +2804,8 @@ async function verifyStartup(name, command, args, cwd, options = {}) {
     };
 
     process.once("exit", cleanupOnExit);
+    process.once("SIGINT", cleanupOnSignal);
+    process.once("SIGTERM", cleanupOnSignal);
 
     const capture = (chunk) => {
       if (output.length < 4000) output += chunk.toString();

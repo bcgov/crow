@@ -3255,6 +3255,151 @@ test("terminateProcessTree isolates POSIX process groups and rejects unsafe PIDs
   assert.match(denied, /could not be signaled \(EPERM\)/);
 });
 
+test("startup verification removes interruption handlers after success and failure", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-startup-signal-listeners-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const args of [
+    { command: process.execPath, args: ["-e", "setInterval(() => {}, 1000)"], fails: false },
+    { command: process.execPath, args: ["-e", "process.exit(3)"], fails: true },
+    { command: join(root, "does-not-exist"), args: [], fails: true }
+  ]) {
+    const signals = ["SIGINT", "SIGTERM"];
+    const previous = signals.map((signal) => process.listeners(signal));
+    const outcome = verifyStartup("signal-listener fixture", args.command, args.args, root, {
+      graceMs: args.fails ? 2000 : 200,
+      stopMs: 1000
+    }).then(() => null, (error) => error);
+    try {
+      for (let index = 0; index < signals.length; index += 1) {
+        assert.equal(process.listenerCount(signals[index]), previous[index].length + 1);
+      }
+      const error = await outcome;
+      if (args.fails) assert.ok(error instanceof Error);
+      else assert.equal(error, null);
+      for (let index = 0; index < signals.length; index += 1) {
+        assert.deepEqual(process.listeners(signals[index]), previous[index]);
+      }
+    } finally {
+      await outcome;
+    }
+  }
+});
+
+test("startup verification stops owned processes before restoring each interruption signal", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-startup-signal-cleanup-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const kill = process.kill;
+  const restored = [];
+  t.mock.method(process, "kill", (pid, signal) => {
+    if (pid === process.pid) {
+      assert.ok(["SIGINT", "SIGTERM"].includes(signal), "must not terminate the test runner");
+      restored.push(signal);
+      return true;
+    }
+    return kill.call(process, pid, signal);
+  });
+
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    const previous = ["SIGINT", "SIGTERM"].map((name) => process.listeners(name));
+    const outcome = verifyStartup(
+      "interrupted-startup fixture", process.execPath, ["-e", "setInterval(() => {}, 1000)"], root,
+      { graceMs: 2000, stopMs: 1000 }
+    ).then(() => null, (error) => error);
+    try {
+      const index = signal === "SIGINT" ? 0 : 1;
+      const handlers = process.listeners(signal).filter((handler) => !previous[index].includes(handler));
+      assert.equal(handlers.length, 1);
+      handlers[0](signal);
+      assert.equal(restored.at(-1), signal);
+      assert.deepEqual(process.listeners("SIGINT"), previous[0]);
+      assert.deepEqual(process.listeners("SIGTERM"), previous[1]);
+      assert.match((await outcome)?.message || "", /exited during startup/);
+    } finally {
+      await outcome;
+    }
+  }
+  assert.deepEqual(restored, ["SIGINT", "SIGTERM"]);
+});
+
+test("POSIX startup verification preserves interruption exit signals and removes descendants", {
+  skip: process.platform === "win32",
+  timeout: 15000
+}, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-posix-interruption-"));
+  const trackedPids = [];
+  const pidPaths = [];
+  const groupPidPaths = [];
+  const readPid = (path) => {
+    if (!existsSync(path)) return null;
+    const pid = Number(readFileSync(path, "utf8").trim());
+    return Number.isInteger(pid) && pid > 1 && pid !== process.pid ? pid : null;
+  };
+  const isAlive = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      if (error.code === "ESRCH") return false;
+      throw error;
+    }
+  };
+  t.after(() => {
+    const targets = new Set([
+      ...groupPidPaths.map(readPid).filter(Boolean).map((pid) => -pid),
+      ...trackedPids,
+      ...pidPaths.map(readPid).filter(Boolean)
+    ]);
+    for (const pid of targets) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch (error) {
+        if (error.code !== "ESRCH") throw error;
+      }
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    const launcherPidPath = join(root, `${signal}-launcher.pid`);
+    const descendantPidPath = join(root, `${signal}-descendant.pid`);
+    pidPaths.push(launcherPidPath, descendantPidPath);
+    groupPidPaths.push(launcherPidPath);
+    const launcher = join(root, `${signal}-launcher.mjs`);
+    writeFileSync(launcher, `
+      import { spawn } from "node:child_process";
+      import { writeFileSync } from "node:fs";
+      writeFileSync(${JSON.stringify(launcherPidPath)}, String(process.pid));
+      spawn(process.execPath, ["-e", "require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000);", ${JSON.stringify(descendantPidPath)}], { stdio: "ignore" });
+      setInterval(() => {}, 1000);
+    `);
+    const supervisor = spawn(process.execPath, ["--input-type=module", "-e", `
+      import { verifyStartup } from ${JSON.stringify(new URL("./crow-raven-setup.mjs", import.meta.url).href)};
+      await verifyStartup("interruption fixture", process.execPath, [${JSON.stringify(launcher)}], ${JSON.stringify(root)}, { graceMs: 30000 });
+    `], { stdio: ["ignore", "ignore", "pipe"] });
+    trackedPids.push(supervisor.pid);
+    let diagnostics = "";
+    supervisor.stderr.on("data", (chunk) => { diagnostics += chunk; });
+    const exited = new Promise((resolveExit, rejectExit) => {
+      supervisor.once("error", rejectExit);
+      supervisor.once("exit", (code, exitSignal) => resolveExit({ code, signal: exitSignal }));
+    });
+    const readyBy = Date.now() + 5000;
+    while ((!readPid(launcherPidPath) || !readPid(descendantPidPath)) && Date.now() < readyBy) {
+      await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+    }
+    const ownedPids = [readPid(launcherPidPath), readPid(descendantPidPath)];
+    assert.ok(ownedPids.every(Boolean), diagnostics);
+    trackedPids.push(...ownedPids);
+    assert.equal(supervisor.kill(signal), true);
+    assert.deepEqual(await exited, { code: null, signal }, diagnostics);
+    const stoppedBy = Date.now() + 3000;
+    while (ownedPids.some(isAlive) && Date.now() < stoppedBy) {
+      await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+    }
+    assert.equal(ownedPids.some(isAlive), false, `${signal} left an owned process running`);
+  }
+});
+
 test("POSIX startup verification cleans up isolated process group on success, early parent exit, and SIGTERM-ignoring descendants", {
   skip: process.platform === "win32"
 }, async (t) => {
