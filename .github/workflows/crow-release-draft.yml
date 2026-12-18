@@ -97,12 +97,26 @@ jobs:
           }
           "commit_sha=$commitSha" >> $env:GITHUB_OUTPUT
 
-      - name: Check out exact validated commit
+      - name: Check out trusted main
         uses: actions/checkout@v5
         with:
-          ref: ${{ steps.source.outputs.commit_sha }}
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify checked-out release commit
+        shell: pwsh
+        env:
+          AUTHORIZED_COMMIT_SHA: ${{ steps.source.outputs.commit_sha }}
+        run: &verify_release_checkout |
+          $ErrorActionPreference = 'Stop'
+          $actualCommit = git rev-parse --verify HEAD
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Could not resolve the checked-out release commit.'
+          }
+          if ($actualCommit -cne $env:AUTHORIZED_COMMIT_SHA) {
+            throw 'Checked-out main does not match the authorized release SHA. Validate and approve the current main commit instead.'
+          }
 
       - name: Detect release-relevant changes
         id: changes
@@ -157,12 +171,18 @@ jobs:
           PREPARED_COMMIT_SHA: ${{ needs.check_release_changes.outputs.commit_sha }}
         run: *authorize_release_source
 
-      - name: Check out exact main commit
+      - name: Check out trusted main
         uses: actions/checkout@v5
         with:
-          ref: ${{ steps.source.outputs.commit_sha }}
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify checked-out release commit
+        shell: pwsh
+        env:
+          AUTHORIZED_COMMIT_SHA: ${{ steps.source.outputs.commit_sha }}
+        run: *verify_release_checkout
 
       - name: Read package version
         id: version
@@ -279,12 +299,18 @@ jobs:
             throw 'Every required release reviewer must be a current wildcard CODEOWNER user.'
           }
 
-      - name: Check out exact approved commit
+      - name: Check out trusted main
         uses: actions/checkout@v5
         with:
-          ref: ${{ steps.source.outputs.commit_sha }}
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify checked-out release commit
+        shell: pwsh
+        env:
+          AUTHORIZED_COMMIT_SHA: ${{ steps.source.outputs.commit_sha }}
+        run: *verify_release_checkout
 
       - name: Download candidate metadata
         uses: actions/download-artifact@v5

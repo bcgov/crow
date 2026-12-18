@@ -148,6 +148,9 @@ npm package source with a newly reviewed `plan` (using
 Startup verification terminates its owned process tree on `SIGINT` or `SIGTERM`
 before restoring the original signal's normal exit behavior. Its temporary
 signal handlers are removed after verification succeeds or fails.
+On Linux, process-state checks distinguish live descendants from unreaped
+zombies, so a stopped tree does not time out merely because a container's PID 1
+has not reaped its exited processes.
 
 ### Invocation checks
 

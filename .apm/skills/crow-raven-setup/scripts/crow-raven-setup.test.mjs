@@ -39,6 +39,7 @@ import {
   runCodebaseWindowsInstaller,
   sha256Tree,
   startupInvocation,
+  isProcessRunning,
   taskkillTerminationError,
   terminateProcessTree,
   validateCodebaseInstall,
@@ -3255,6 +3256,37 @@ test("terminateProcessTree isolates POSIX process groups and rejects unsafe PIDs
   assert.match(denied, /could not be signaled \(EPERM\)/);
 });
 
+test("Linux startup liveness ignores zombie-only groups but retains live and stopped descendants", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-linux-process-state-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const writeStat = (pid, state, group) => {
+    mkdirSync(join(root, String(pid)), { recursive: true });
+    writeFileSync(join(root, String(pid), "stat"), `${pid} (fixture ) with spaces) ${state} 1 ${group} 0\n`);
+  };
+  const options = { platform: "linux", procRoot: root, kill: () => {} };
+  writeStat(4242, "Z", 4242);
+  writeStat(4243, "X", 4242);
+  writeStat(4244, "S", 9999);
+  assert.equal(isProcessRunning(-4242, options), false);
+  assert.equal(isProcessRunning(4242, options), false);
+  writeStat(4243, "S", 4242);
+  assert.equal(isProcessRunning(-4242, options), true);
+  assert.equal(isProcessRunning(4243, options), true);
+  writeStat(4243, "T", 4242);
+  assert.equal(isProcessRunning(-4242, options), true);
+});
+
+test("Linux startup liveness handles exiting processes and rejects unreadable process state", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "crow-linux-process-race-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "4242"));
+  const options = { platform: "linux", procRoot: root, kill: () => {} };
+  assert.equal(isProcessRunning(-4242, options), false);
+  assert.equal(isProcessRunning(4242, options), false);
+  writeFileSync(join(root, "4242", "stat"), "invalid process state");
+  assert.throws(() => isProcessRunning(-4242, options), /Could not read Linux process state/);
+});
+
 test("startup verification removes interruption handlers after success and failure", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "crow-startup-signal-listeners-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -3334,15 +3366,7 @@ test("POSIX startup verification preserves interruption exit signals and removes
     const pid = Number(readFileSync(path, "utf8").trim());
     return Number.isInteger(pid) && pid > 1 && pid !== process.pid ? pid : null;
   };
-  const isAlive = (pid) => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch (error) {
-      if (error.code === "ESRCH") return false;
-      throw error;
-    }
-  };
+  const isAlive = (pid) => isProcessRunning(pid);
   t.after(() => {
     const targets = new Set([
       ...groupPidPaths.map(readPid).filter(Boolean).map((pid) => -pid),
@@ -3451,8 +3475,8 @@ test("POSIX startup verification cleans up isolated process group on success, ea
     assert.equal(Number(ps.stdout.trim()), successLauncherPid);
   }
   await successRun;
-  assert.throws(() => process.kill(successLauncherPid, 0), { code: "ESRCH" });
-  assert.throws(() => process.kill(successChildPid, 0), { code: "ESRCH" });
+  assert.equal(isProcessRunning(successLauncherPid), false);
+  assert.equal(isProcessRunning(successChildPid), false);
 
   // 2. Early parent exit still tears down surviving descendants before rejecting.
   const earlyChildPidPath = join(root, "early-child.pid");
@@ -3474,7 +3498,7 @@ test("POSIX startup verification cleans up isolated process group on success, ea
   );
   const earlyChildPid = Number(readFileSync(earlyChildPidPath, "utf8").trim());
   trackedPids.push(earlyChildPid);
-  assert.throws(() => process.kill(earlyChildPid, 0), { code: "ESRCH" });
+  assert.equal(isProcessRunning(earlyChildPid), false);
 
   // 3. SIGTERM-ignoring descendant triggers bounded SIGKILL teardown.
   const stubbornChildPidPath = join(root, "stubborn-child.pid");
@@ -3491,7 +3515,7 @@ test("POSIX startup verification cleans up isolated process group on success, ea
   });
   const stubbornChildPid = await waitForPidFile(stubbornChildPidPath);
   await assert.rejects(stubbornRun, /did not stop within 200ms/);
-  assert.throws(() => process.kill(stubbornChildPid, 0), { code: "ESRCH" });
+  assert.equal(isProcessRunning(stubbornChildPid), false);
 
   // 4. Spawn error fails cleanly.
   await assert.rejects(

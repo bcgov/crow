@@ -20,6 +20,7 @@ function Get-WorkflowScript {
 }
 
 $sourceGuard = Get-WorkflowScript 'run: &authorize_release_source \|'
+$checkoutGuard = Get-WorkflowScript 'run: &verify_release_checkout \|'
 $protectionGuard = Get-WorkflowScript 'name: Require release environment protection before candidate code[\s\S]*?run: \|'
 
 function Assert-Rejected {
@@ -48,6 +49,8 @@ function Reset-Fixture {
         repository = @{ full_name = $repository }; head_repository = @{ full_name = $repository }
     }
     $script:mainSha = $sha
+    $script:checkoutSha = $sha
+    $script:checkoutExitCode = 0
     $script:environmentResponse = @{
         protection_rules = @(@{
             type = 'required_reviewers'; prevent_self_review = $false
@@ -63,6 +66,7 @@ function Reset-Fixture {
     $env:GITHUB_JOB = 'check_release_changes'
     $env:PREPARED_COMMIT_SHA = $null
     $env:APPROVED_COMMIT_SHA = $sha
+    $env:AUTHORIZED_COMMIT_SHA = $sha
     Save-Event
 }
 
@@ -93,10 +97,18 @@ function Invoke-RestMethod {
     }
 }
 
+function git {
+    if (($args -join ' ') -cne 'rev-parse --verify HEAD') {
+        throw "Unexpected Git arguments: $args"
+    }
+    $global:LASTEXITCODE = $script:checkoutExitCode
+    return $script:checkoutSha
+}
+
 $environmentNames = @(
     'GITHUB_EVENT_PATH', 'GITHUB_OUTPUT', 'GITHUB_REPOSITORY', 'GITHUB_API_URL', 'GH_TOKEN',
     'GITHUB_EVENT_NAME', 'GITHUB_REF', 'GITHUB_WORKFLOW_REF', 'GITHUB_SHA',
-    'GITHUB_JOB', 'PREPARED_COMMIT_SHA', 'APPROVED_COMMIT_SHA'
+    'GITHUB_JOB', 'PREPARED_COMMIT_SHA', 'APPROVED_COMMIT_SHA', 'AUTHORIZED_COMMIT_SHA'
 )
 $previousEnvironment = @{}
 foreach ($name in $environmentNames) {
@@ -119,6 +131,14 @@ try {
         if ($authorization -lt 0 -or $checkout -lt $authorization) {
             throw 'Every job must authorize independently before checking out candidate code.'
         }
+        if ($job -notmatch 'ref: refs/heads/main\r?\n' -or
+            $job -notmatch 'persist-credentials: false\r?\n\r?\n      - name: Verify checked-out release commit') {
+            throw 'Every job must check out a fixed trusted main ref and immediately verify the authorized SHA.'
+        }
+    }
+    if (([regex]::Matches($workflow, 'run: \*verify_release_checkout')).Count -ne 2 -or
+        ([regex]::Matches($workflow, 'AUTHORIZED_COMMIT_SHA: \$\{\{ steps.source.outputs.commit_sha \}\}')).Count -ne 3) {
+        throw 'Every job must bind its checked-out HEAD to its independently authorized SHA.'
     }
     if (([regex]::Matches($workflow, 'run: \*authorize_release_source')).Count -ne 2 -or
         $workflow -notmatch 'PREPARED_COMMIT_SHA: \$\{\{ needs.prepare.outputs.commit_sha \}\}' -or
@@ -137,6 +157,14 @@ try {
         throw 'Authorized push did not emit the exact immutable SHA.'
     }
     Write-Information 'Passed: successful same-repository main push' -InformationAction Continue
+
+    & $checkoutGuard
+    Write-Information 'Passed: trusted main checkout matches the exact authorized SHA' -InformationAction Continue
+    $script:checkoutSha = $otherSha
+    Assert-Rejected { & $checkoutGuard } 'Checked-out main does not match' 'Rejects main advancing between authorization and checkout'
+    Reset-Fixture
+    $script:checkoutExitCode = 128
+    Assert-Rejected { & $checkoutGuard } 'Could not resolve' 'Rejects failed checkout SHA resolution'
 
     foreach ($mutation in @('fork', 'pull_request', 'sha', 'branch', 'workflow')) {
         Reset-Fixture

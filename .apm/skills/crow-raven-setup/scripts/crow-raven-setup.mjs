@@ -2590,15 +2590,39 @@ async function stageRavenBundle(raven) {
   return stagingRoot;
 }
 
-function isProcessRunning(pid) {
+function isProcessRunning(pid, options = {}) {
+  const { platform = process.platform, procRoot = "/proc", kill = process.kill } = options;
   try {
-    process.kill(pid, 0);
-    return true;
+    kill(pid, 0);
   } catch (error) {
     if (error.code === "ESRCH") return false;
     if (error.code === "EPERM") return true;
     throw error;
   }
+  if (platform !== "linux" || pid === 0 || pid === -1) return true;
+
+  // Linux still reports unreaped zombies as existing processes and group members.
+  const processIds = pid > 0
+    ? [String(pid)]
+    : readdirSync(procRoot).filter((entry) => /^\d+$/.test(entry));
+  for (const processId of processIds) {
+    let stat;
+    try {
+      stat = readFileSync(join(procRoot, processId, "stat"), "utf8");
+    } catch (error) {
+      if (error.code === "ENOENT" || error.code === "ESRCH") continue;
+      throw error;
+    }
+    const commandEnd = stat.lastIndexOf(")");
+    const fields = stat.slice(commandEnd + 2).trim().split(/\s+/);
+    if (commandEnd < 0 || fields.length < 3 || !/^\d+$/.test(fields[2])) {
+      throw new Error(`Could not read Linux process state for PID ${processId}.`);
+    }
+    if ((pid > 0 || Number(fields[2]) === -pid) && !["Z", "X", "x"].includes(fields[0])) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function taskkillTerminationError(result, rootPid, processIsRunning = isProcessRunning) {
@@ -3694,6 +3718,7 @@ export {
   runCodebaseWindowsInstaller,
   sha256Tree,
   startupInvocation,
+  isProcessRunning,
   taskkillTerminationError,
   terminateProcessTree,
   validateCodebaseInstall,

@@ -110,6 +110,11 @@ their head branch is named `main`. The prepared SHA is bound to the protected
 job; if `main` advances while approval is pending, the workflow fails explicitly
 and requires validation and approval of the new commit instead.
 
+Every checkout uses the fixed trusted `refs/heads/main` ref, never a step-output
+revision. Immediately after checkout, each job compares `HEAD` with its
+independently authorized SHA before executing candidate code. A mismatch or
+failed Git lookup stops the job, including when `main` advances during checkout.
+
 Manual `workflow_dispatch` is allowed only from `refs/heads/main` and requires
 an already successful same-repository main-push asset-validation run for that
 exact SHA. It deliberately retries preparation even when the latest commit
