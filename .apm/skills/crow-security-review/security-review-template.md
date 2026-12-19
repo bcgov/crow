@@ -37,6 +37,12 @@ tech_stack: []
 
 This document provides a detailed security posture, framework version audit, dependency vulnerability review, and static analysis scan summary for **{{APPLICATION_NAME}} ({{APPLICATION_ACRONYM}})**.
 
+The assessment is bounded to the stated source revision, reviewed surfaces,
+and available deployment evidence. `SECURE` means no active unmitigated
+vulnerability was evidenced within that scope, not a guarantee of no bugs.
+Entry-point coverage does not measure every state, exceptional path, external
+deployment setting, or upstream runtime source.
+
 ---
 
 ## Revision History
@@ -50,6 +56,10 @@ This document provides a detailed security posture, framework version audit, dep
 ## 1. Framework & Runtime Currency Audit
 
 This section documents all core language runtimes, web/application frameworks, and major runtime dependencies along with their exact versions and support / End-of-Life (EOL) status (e.g., Java, .NET, PHP, Python, Node.js, Go, Spring, ASP.NET Core, Express, Laravel).
+
+Identify each version's source as declared, resolved, local, or deployment
+evidence. Record runtime/server/extension advisory and vendor-backport
+applicability; missing deployed patch evidence remains `Unknown`.
 
 | Technology Category | Tech Stack Item | Version | Support / EOL Status |
 | :--- | :--- | :--- | :--- |
@@ -92,11 +102,16 @@ assuming maintenance; if none were found, state the check coverage and sources.
 
 ## 3. Known CVE & Vulnerability Assessment
 
-This section lists known vulnerabilities (CVEs) identified across direct and transitive dependencies or container base images. Each CVE MUST be tagged with its provenance source.
+This section lists known vulnerabilities (CVEs) identified across runtimes,
+servers, extensions, direct/transitive dependencies, and container base images.
+Each CVE MUST satisfy the review foundations' provenance rules. Distinguish
+verified advisory/version evidence from deployment/path applicability; use
+`Unknown` when applicability or remediation cannot be verified and name the
+missing evidence. Advisory publication alone does not establish exposure.
 
 | CVE ID | Affected Component | Vulnerable Version | Severity | Fixed Version | Provenance | Remediation Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| | | | `Critical / High / Medium / Low / Informational` | | `[SonarQube] / [NVD-verified] / [Advisory-verified: <source>] / [AI-estimated]` | `Open / Patched / Mitigated / Ignored` |
+| | | | `Critical / High / Medium / Low / Informational` | | `[SonarQube] / [NVD-verified] / [Advisory-verified: <source>] / [AI-estimated]` | `Open / Patched / Mitigated / Unknown / Ignored` |
 
 ---
 
@@ -131,6 +146,12 @@ This section summarizes static application security testing (SAST) and code qual
 ## 5. Security Posture & Safeguards
 
 This section evaluates key security controls, hardcoded secret checks, and cryptographic implementations across the repository.
+
+Summarize sourced historical primitives, falsifiable hypotheses and their
+evidence/defenses, and bounded structural-variant checks in the existing
+findings or coverage notes. Refuted and unresolved theories are not finding
+counts. State historical-source and search limits rather than implying all
+bug classes were investigated.
 
 | Security Domain | Findings / Controls | Compliance Rating |
 | :--- | :--- | :--- |
@@ -175,7 +196,8 @@ when it does not apply, and `Unknown` when evidence is unavailable.
 ### 5.3 Stateful operation evidence (conditional)
 
 Complete when state transitions, balances, tenancy, retries, distributed
-effects, database policies, or privileged tools are in scope. Use the domain
+effects, database policies, privileged tools, or shared/worker state surviving
+failed initialization or cleanup are in scope. Use the domain
 IDs from `crow-application-architecture/modules/stateful-invariants.md`.
 List reviewed and unreviewed entry points. `NON LIQUET` and `REFUTED` are
 coverage/verification results, not vulnerability findings or `SEC-NNN` IDs.
@@ -360,6 +382,11 @@ Analyze each OWASP Top 10 category against the codebase and record findings.
 | | | `Validated / Missing / Partial` | `High / Medium / Low` |
 
 ### Attack Surface Assessment
+Include early parsers/decompression, binders, lifecycle callbacks, decoder
+wrappers, and later consumers of shared state. Summarize search scope,
+selection criteria, contradictory evidence, and unavailable surfaces without
+copying private queries or provider responses into a public report.
+
 | Surface | Exposed | Auth Required | Risk Level |
 | :--- | :--- | :--- | :--- |
 | *Public endpoints* | | `Yes / No / Partial` | |

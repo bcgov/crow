@@ -13,6 +13,11 @@ their validated ticket backlog.
    stateful findings, use
    [stateful operations](../../crow-application-development/modules/stateful-operations.md)
    and its linked test scenarios.
+   Apply [target-informed review](target-informed-review.md) to the verified
+   finding's bounded paths on every stack: verify actual-target evidence,
+   seek a falsifier, and check structural variants after confirmation.
+   Ticket-only runs report newly verified sibling defects as open items;
+   they do not edit or publish outside their validated backlog.
 2. Load [platform-data-and-proofs.md](platform-data-and-proofs.md) when the
    finding concerns shared/canonical data, external decisions, digital proofs,
    or identity assurance. For each finding in Queue B and Queue C:
@@ -95,6 +100,8 @@ objections against current source and tests; fix and retest confirmed
 bypasses. A scanner clearing the original finding is not proof that every
 entry point is protected. Do not send payloads to production or treat the
 challenger as a substitute for the remediation agent's security re-review.
+Use the shared [source-first challenge contract](../../crow-agent-skill-authoring/modules/research-integrity.md#independent-challenge)
+for neutral questions, search provenance, and priming disclosure.
 
 ---
 

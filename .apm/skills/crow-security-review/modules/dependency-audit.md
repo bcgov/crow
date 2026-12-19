@@ -2,9 +2,24 @@
 
 Load during a security review's version and dependency audit. This module provides reusable version-source, support-lifecycle, outdated-scan, license, and CVE checks; it does not authorize upgrades.
 
+Apply [research integrity](../../crow-agent-skill-authoring/modules/research-integrity.md)
+to registry/web discovery and retain its search provenance. Derive latest
+versions, support dates, and affected ranges from read authoritative records,
+not from search snippets filtered by a guessed version or verdict. Observed
+versions and known CVE identifiers remain valid lookup inputs.
+
 ## Framework & Runtime Version Audit
 
-Inspect repository configuration, build files, and runtime tools to determine exact versions and support phases:
+Use the [actual-target evidence rules](target-informed-review.md#1-establish-the-actual-target)
+on every stack: distinguish manifest constraints/build resolution from deployed
+patch evidence, check vendor backports, and record unknown deployment facts.
+Application audits include official runtime/server/extension advisories but
+do not implicitly authorize upstream engine-source audits.
+
+Inventory declared, resolved, local-tool, and container version sources and
+their support phases. Label local CLI output as local-only, not deployed patch
+evidence; record exact versions where established and preserve constraints as
+constraints:
 1. **Runtimes & SDKs:**
    - **Java**: Inspect `pom.xml` (`<java.version>`), `build.gradle`, `.java-version`, or run `java -version`.
    - **.NET**: Inspect `*.csproj` (`<TargetFramework>`), `global.json`, `libman.json`, or run `dotnet --version`.
@@ -57,3 +72,7 @@ Parse lock files and dependency manifests to inventory third-party libraries whi
 7. **Known CVE Assessment:**
    - Check dependency versions against known vulnerability databases or SonarQube SCA findings.
    - Record CVE ID, affected component, severity (`Critical`, `High`, `Medium`, `Low`, `Informational`), fixed version, and remediation status.
+   - Include runtime, server, and extension advisories. Verify affected ranges,
+     deployed package/backport evidence, and each relevant path's prerequisites;
+     a defense against one path does not refute an entire multi-path advisory.
+     Unverified deployment applicability remains `Unknown`, not safe or vulnerable.

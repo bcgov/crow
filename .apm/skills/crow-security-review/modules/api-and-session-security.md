@@ -101,6 +101,17 @@
 | Batch endpoints without item limits | Unbounded batch operations |
 | GraphQL without query complexity limits | Deeply nested/recursive queries |
 | File upload without type/size validation | Arbitrary file upload |
+| Declared size differs from consumed or decoded size | Verify limits on actual stream consumption, including chunked/lengthless HTTP, HTTP/2, and decompression; a `Content-Length` check alone is not proof of a bound |
+| Parser expansion is not bounded | Check multipart part/field counts, empty/non-file parts, form/query key depth and metadata expansion, not only file bytes or JSON depth |
+| Early parsing or decoding bypasses application guards | Inventory pre-controller middleware, binders, lifecycle/session callbacks, and sink wrappers; verify effective limits and authorization at the actual entry |
+
+Verify limit scope and configuration precedence at the proxy, server,
+middleware, parser, and application layers. Uninspected external controls are
+`Unknown`, not absent; a named limit is not proof it covers decoded bytes or
+parser-expanded allocations. Use small synthetic boundary fixtures and
+deterministic limit stubs in an approved isolated harness, never resource
+exhaustion against a deployed/shared service. Assert the documented rejection
+and bounded handling rather than imposing one universal HTTP status.
 
 ### Anti-Forgery & HTTP Verb Enforcement
 

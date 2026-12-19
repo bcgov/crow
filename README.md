@@ -49,7 +49,7 @@ than copying Crow into every project.
 For an exact, reproducible install of this release, use:
 
 ```powershell
-apm install bcgov/crow#v1.0.2 --global --target copilot
+apm install bcgov/crow#v1.0.3 --global --target copilot
 ```
 
 ### Updating an installation
@@ -61,7 +61,7 @@ apm update --global --target copilot
 ```
 
 For Crow installed from `#stable`, this picks up the latest published stable
-release. An exact version tag such as `#v1.0.2` remains pinned to that release;
+release. An exact version tag such as `#v1.0.3` remains pinned to that release;
 to follow future releases, install the full package from `#stable` above once.
 APM refreshes the resolved commit in the global lockfile; do not edit it
 manually.
@@ -291,8 +291,9 @@ separately curated packages.
   Raven and codebase-memory-mcp setup and maintenance.
 - [**crow-security-review**](.apm/skills/crow-security-review/SKILL.md) —
   Shared finding-evidence standards, manual security analysis passes,
-  invariant-driven logic review, dependency audits, data-flow and PHP runtime
-  guidance, scoped remediation, and issue-publication guidance.
+  target-informed historical research and falsifiable cross-stack hypotheses,
+  invariant/failure-path and bounded variant review, dependency audits,
+  data-flow and PHP runtime guidance, scoped remediation, and issue publication.
 - [**crow-framework-updates**](.apm/skills/crow-framework-updates/SKILL.md) —
   Supported runtime, SDK, and primary framework upgrades.
 - [**crow-dependency-updates**](.apm/skills/crow-dependency-updates/SKILL.md) —
@@ -328,7 +329,7 @@ apm install
 apm pack --archive --output build
 ```
 
-The resulting archive is `build/bcgov-crow-1.0.2.zip`. See
+The resulting archive is `build/bcgov-crow-1.0.3.zip`. See
 [crow-release](.apm/skills/crow-release/SKILL.md) for release gates and
 [crow-agent-skill-authoring](.apm/skills/crow-agent-skill-authoring/SKILL.md)
 for the asset authoring workflow.

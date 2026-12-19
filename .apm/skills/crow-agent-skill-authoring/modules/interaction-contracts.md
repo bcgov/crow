@@ -5,6 +5,14 @@ to another agent, reads a live provider, or can be resumed. It is the
 canonical standard. In each agent, state only the applicable rule in two to
 four lines and link here. Do not copy this module into agents.
 
+## Research and independent challenges
+
+When gathering external or searched evidence, or challenging an assessment,
+apply [research integrity](research-integrity.md). Separate outcome-neutral
+discovery from falsifiable hypothesis testing, retain privacy-safe search
+provenance, and assess source before receiving the author's conclusions.
+Use existing evidence fields; do not infer completeness from matching citations.
+
 ## Evidence before writes
 
 When an output depends on facts a user must confirm:

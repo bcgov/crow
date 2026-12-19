@@ -110,11 +110,12 @@ workflow are:
   gap;
 - choose which surfaces are worth extracting and how coverage limits are
   reported;
-- when consequential `documented-only` or `conflicting` classifications
-  remain, request one bounded read-only independent challenge of their
-  citations, documentation references, and searched implementation surfaces
-  if a reviewer is available. Verify proposed enforcing locations or
-  scope/environment explanations in source before changing a classification.
+- when consequential `aligned`, `implemented-only`, `documented-only`, or
+  `conflicting` classifications remain, request the reconciliation module's
+  bounded read-only independent challenge if a reviewer is available. Its
+  documentation-first discovery for alignment/absence claims must precede
+  exposure to the extracted value or author conclusion. Verify proposed
+  enforcing locations or scope/environment explanations in source before changing a classification.
   If unavailable, perform the check yourself and report that it was not
   independent. Never let the challenger decide the intended rule for an owner;
 - decide whether a rule is new, unchanged, or retired before the ledger check

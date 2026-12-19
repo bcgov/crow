@@ -1,7 +1,7 @@
 # Implementing stateful operations
 
 Load when changing a transition, balance/quota, tenant-scoped operation,
-transaction, retried delivery, or privileged tool action. Apply only the
+transaction, retried delivery, privileged tool action, or shared/worker state. Apply only the
 relevant domain IDs from
 [`stateful-invariants.md`](../../crow-application-architecture/modules/stateful-invariants.md);
 the security review's
@@ -23,6 +23,11 @@ describes how to challenge the implemented behavior.
    policy data; reset pooled session/thread context. Authorize tool actions
    independently of model output, and do not trust unsigned forwarded identity
    outside its authenticated hop.
+   For request-owned state in shared/singleton/pooled workers, stage fallible
+   initialization before publication where possible, or make partial-state
+   cleanup/reset safe even on early failure. Do not gate cleanup solely on a
+   flag set after fallible work. Preserve the sourced state lifetime and verify
+   teardown and later consumers, including a second request on the same worker.
 4. Deduplicate retried effects in the same transaction as the mutation, and
    consume one-time tokens atomically. For external side effects use an
    outbox or idempotent calls plus reconciliation; expect delayed and

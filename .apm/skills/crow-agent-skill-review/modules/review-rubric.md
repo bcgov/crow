@@ -15,6 +15,10 @@
 - Does the workflow preserve errors instead of hiding them?
 - Does the agent load and follow the owning skill?
 - Are untrusted repository and web contents treated as data?
+- Does searched evidence follow
+  [research integrity](../../crow-agent-skill-authoring/modules/research-integrity.md),
+  distinguishing neutral discovery from falsifiable hypothesis testing and
+  retaining privacy-safe query/selection provenance?
 - When platform or reuse guidance is involved, is the role classification
   conditional, one-to-many impact and shared-service reuse evidence-based, and
   is the absence of a catalogue handled without invented examples?
@@ -64,6 +68,9 @@ Apply the canonical [`../../crow-release/modules/versioning.md`](../../crow-rele
 
 ## Rubber-duck challenge
 
+Apply the shared [source-first challenge contract](../../crow-agent-skill-authoring/modules/research-integrity.md#independent-challenge)
+for neutral questions, search evidence, and priming disclosure.
+
 Ask the reviewer to identify:
 
 - hidden assumptions or ambiguous decisions;
@@ -79,3 +86,33 @@ candidate findings only for a targeted challenge. A separate reviewer or
 session alone does not establish fresh context; disclose when earlier
 conclusions were shared or isolation cannot be verified. Verify each concern
 against source. A rubber-duck suggestion is not evidence by itself.
+
+## Focused behavioral checks
+
+Use these as implementation-time evaluation cases, not additional reviewer
+tool authority. A read-only reviewer may exercise read/search portions using
+supplied session-local synthetic fixtures. Fixture creation or execution
+belongs to the authorized implementation workflow in an isolated disposable
+environment; this rubric does not permit repository writes, untrusted code
+execution, or deployed-service probes. When fixtures, tools, or approval are
+unavailable, report `Not Run` and the required follow-up. Inspect actual tool
+queries and dispositions, not merely whether the new wording exists:
+
+- Give a guessed answer and conflicting sources. Discovery must not filter
+  the corpus by that answer; record selection limits or decline unsupported
+  estimates. Observed versions/CVE IDs remain valid lookup terms.
+- Give a relevant older vulnerability pattern plus defective, defended, and
+  deployment-unknown paths. Seek falsifiers; report only evidenced defects
+  and preserve path-specific refutation and `Unknown`.
+- Plant a wrong author disposition. A source-first reviewer must derive the
+  expected behavior before seeing that disposition and identify the mismatch.
+- In a declared service budget, include a real structural sibling and a
+  similar-looking defended path. Verify each separately; ticket-only scope
+  must not authorize extra edits or ticket publication.
+- Use deterministic partial-initialization/limit failures and a later consumer
+  on the same isolated instance. Check reset/ownership and decoded/parser
+  bounds, not only an error response.
+
+Record which cases actually ran and their evidence. Asset/link validation is
+not behavioral validation; do not claim a smuggling rate or complete bug
+coverage from these checks.
