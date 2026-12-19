@@ -12,6 +12,9 @@ patch/minor releases of those components.
 
 ## Workflow
 
+For registry, maintenance, and advisory discovery, apply the shared
+[research-integrity contract](../crow-agent-skill-authoring/modules/research-integrity.md).
+
 1. Load [`modules/package-managers.md`](modules/package-managers.md). Inspect
    repository roots, manifests, lockfiles, wrappers, toolchain pins, build
    scripts, and CI restore commands; route each project to its owning manager

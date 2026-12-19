@@ -2,7 +2,8 @@
 
 Load for state transitions, balances or quotas, tenant-scoped state, concurrent
 mutations, retried requests/messages, database policies, legacy Forms/PL/SQL,
-or agentic tool actions. Use the domain IDs and design questions in
+agentic tool actions, or shared/worker state that can survive failed
+initialization or cleanup. Use the domain IDs and design questions in
 [`crow-application-architecture/modules/stateful-invariants.md`](../../crow-application-architecture/modules/stateful-invariants.md);
 do not infer a vulnerability from a keyword or missing preferred pattern.
 This is manual analysis, not a replacement for the existing authorization,
@@ -25,6 +26,12 @@ API, LLM, logging, or data-flow modules.
    competing execution: two interleaved writes, retry after timeout, crash
    between effects, out-of-order delivery, or direct entry bypassing the
    perimeter. Identify the exact step where the sourced invariant fails.
+   Include shared/static/singleton/pooled/session state published before
+   fallible work, partially initialized counts or ownership, and teardown
+   gated on an activation flag set only after that work. Trace error,
+   cancellation, timeout, and early-abort paths into cleanup and a later
+   request/message on the same surviving worker. A visible failure can still
+   leave invalid state; verify both worker survival and the later consumer.
 4. Seek the strongest defense: conditional/atomic updates and checked row
    counts, unique/check constraints, version checks, row locks, effective
    RLS/VPD, idempotency in the effect's transaction, or serializable behavior
@@ -38,6 +45,9 @@ API, LLM, logging, or data-flow modules.
    explicitly confirmed disposable target. Never reuse discovered connection
    strings or credentials, or target production or shared staging. If a safe
    target is unavailable, leave execution unverified.
+   Prefer deterministic exception/cancellation/limit stubs followed by a
+   second request on the same isolated instance. Do not induce real OOM,
+   resource exhaustion, or worker crashes in shared environments.
 
 Discovery hints, not findings: inspect `PRAGMA AUTONOMOUS_TRANSACTION` and
 explicit commits in Oracle PL/SQL; `REQUIRES_NEW`, self-invoked

@@ -28,6 +28,11 @@ In the existing `Evidence` field, identify who or what performed the
 re-check and cite the source lines, tests, or other evidence used. Do not
 change the report schema for this record.
 
+Apply the shared [source-first challenge contract](../../crow-agent-skill-authoring/modules/research-integrity.md#independent-challenge):
+ask a neutral verification question and retain privacy-safe search terms,
+surfaces, counterevidence, and limits. Separate reviewers can still select
+biased evidence; source-first context alone does not establish unbiased research.
+
 When validation changes severity, scope, preconditions, or causal language,
 resolve the difference as `Accepted`, `Adjusted`, or `Removed`. `Pending`
 resolution blocks finalization. Recalculate report counts after adjudication;

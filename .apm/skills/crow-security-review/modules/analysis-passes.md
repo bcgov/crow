@@ -2,6 +2,11 @@
 
 Load for a full security review after repository/service scope and attack-surface coverage are established. Apply Passes A-F and H to the service under review, marking inapplicable domains with evidence. Apply Pass G only to the LLM, agent, and Markdown surfaces described below. Select detection modules through the skill router; do not read every technology module.
 
+Before these passes, apply [target-informed review](target-informed-review.md)
+on every stack: establish target/deployment evidence, select sourced historical
+primitives, and investigate falsifiable hypotheses within declared bounds.
+These theories supplement, not replace, the baseline passes below.
+
 ## Pass A: OWASP Top 10 (2025) Analysis
 Systematically evaluate each OWASP Top 10 category against the codebase:
 - **A01 — Broken Access Control:** Missing/bypassable authorization, IDOR, path traversal, CORS misconfigurations, privilege escalation, SSRF, DNS rebinding, webhook exposure.
@@ -63,6 +68,10 @@ Systematically evaluate each OWASP Top 10 category against the codebase:
   production controls. Run and verify the CI gate candidate script.
 - Independently adjudicate every Critical/High finding and every proposed chain
   source. Resolve changed severity, scope, preconditions, or causal language.
+- After confirming a defect, perform the
+  [bounded structural-variant check](target-informed-review.md#5-check-bounded-structural-variants);
+  verify each candidate and record bounds and refuted/unresolved paths without
+  inflating findings from pattern matches.
 - When two or more findings share an evidenced control, workflow, resource, or
   attacker path, load [finding-synthesis-and-validation.md](finding-synthesis-and-validation.md). Record
   cross-domain themes, eligible attack paths, and component priority without

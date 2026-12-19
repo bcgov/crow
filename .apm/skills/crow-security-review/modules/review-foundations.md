@@ -2,6 +2,13 @@
 
 Read this module before assessing or remediating any security finding. It owns evidence, false-positive, CVE provenance, severity, and analysis-limit rules shared by both security agents.
 
+For searched evidence and independent challenges, apply the shared
+[research-integrity contract](../../crow-agent-skill-authoring/modules/research-integrity.md).
+Discovery must not embed guessed answers; directed vulnerability/history
+searches remain legitimate hypotheses that require active falsification.
+Use [target-informed review](target-informed-review.md) for full reviews and
+the bounded paths of focused security reviews or verified vulnerability fixes.
+
 ## Evidence Standards (MANDATORY)
 
 Every finding in the security review MUST include:

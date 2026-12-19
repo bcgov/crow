@@ -37,9 +37,11 @@ Load the relevant module(s) below when performing a manual security review or re
   [`modules/dependency-audit.md`](modules/dependency-audit.md). It is audit
   guidance, not permission to upgrade.
 - For a full service security review, read
-  [`modules/analysis-passes.md`](modules/analysis-passes.md), then select only
-  detection modules applicable to that service. Do not load the full-review
-  catalogue for an isolated remediation.
+  [`modules/target-informed-review.md`](modules/target-informed-review.md)
+  before [`modules/analysis-passes.md`](modules/analysis-passes.md), on every
+  technology stack. Select only applicable detection modules. For a focused
+  security review or verified vulnerability fix, apply the target-informed
+  method only to the finding and its bounded paths, not the full catalogue.
 - For security-remediation queues, read
   [`modules/remediation-guidance.md`](modules/remediation-guidance.md) and use
   only its active-queue guidance. Update-only compatibility scopes use
@@ -81,6 +83,7 @@ Located in `modules/`:
 - **`modules/security-logging-and-audit.md`** — Security-event lifecycle coverage, authoritative audit points, attribution, correlation, redaction, retention, and alerting boundaries.
 - **`modules/security-control-assurance.md`** — Security-control test matrix, real framework-boundary coverage, negative cases, and tracked CI gate enforcement.
 - **`modules/finding-synthesis-and-validation.md`** — Independent adjudication, cross-domain themes, evidence-backed attack paths, and deterministic component remediation priority.
+- **`modules/target-informed-review.md`** — Cross-stack target/deployment evidence, sourced historical primitives, falsifiable hypotheses, exceptional paths, and bounded structural variants.
 - **`modules/stride-threat-model.md`** — Required evidence-backed STRIDE ratings and the machine-readable synthesis/report handoff.
 - **`modules/frontend-spa-security.md`** — React, Vue, Angular, Svelte: client-side XSS vectors, auth bypass, secret exposure via public env vars, SSR data leakage, state management security.
 - **`modules/llm-prompt-and-markdown-security.md`** — Direct and stored/second-order prompt injection, RAG and tool-calling trust boundaries, insecure model-output handling, excessive agency, and Markdown/frontmatter/rendering risks.
@@ -120,7 +123,7 @@ The deterministic synthesis and consistency tools are
    rediscovering architecture. Treat stale, inferred, or unknown facts as
    discovery hints and re-verify material claims.
 9. When remediating, consult the same module(s) to ensure fixes implement the framework-recommended secure pattern rather than an ad hoc one.
-10. Load `stateful-logic-review.md` for state-changing or tenant-scoped workflows, concurrent writers, retried consumers, database policy logic, legacy Forms/PL/SQL, or privileged tool actions. Record unreviewed boundaries and unresolved runtime facts; do not treat an unverified hypothesis as a vulnerability.
+10. Load `stateful-logic-review.md` for state-changing or tenant-scoped workflows, concurrent writers, retried consumers, database policy logic, legacy Forms/PL/SQL, privileged tool actions, or shared/worker state surviving failed initialization or cleanup. Record unreviewed boundaries and unresolved runtime facts; do not treat an unverified hypothesis as a vulnerability.
 
 Load `platform-data-and-proofs.md` only when the repository has a shared or
 canonical data flow, an external decision/register dependency, or a digital

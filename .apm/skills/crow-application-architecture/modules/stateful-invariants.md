@@ -1,8 +1,9 @@
 # Application-level stateful invariants
 
 Load when an operation changes durable state, moves value, scopes data to a
-tenant, consumes retries/events, or delegates a state-changing action to a
-tool. This module covers application behavior and coordination, not physical
+tenant, consumes retries/events, delegates a state-changing action to a
+tool, or shares in-process/pooled state across requests or messages. This
+module covers application behavior and coordination, not physical
 database topology, data modelling, queue product selection, or HA design.
 Data modelling is handled by the Crow Data Architecture Agent. Route
 infrastructure decisions to the appropriate solution architecture work. Apply
@@ -29,8 +30,8 @@ proof that another entry point enforces the same rule.
 | 6. Idempotency and replay | `REPLAY-IDEMPOTENCY` | Can network retry, double submission, webhook replay, or queue redelivery repeat an effect? Bind an idempotency key or unique event ID to the effect in the same transaction, consume one-time tokens atomically, and verify nonce/timestamp bounds for signed requests. |
 | 7. Dual writes and distributed state | `DUAL-WRITE` | Can a crash occur between a database commit and an event or external call? Define outbox, idempotent downstream effect, reconciliation, and out-of-order delivery behavior rather than assuming two systems share a commit. |
 | 8. Input domain and arithmetic | `INPUT-DOMAIN` | Are negative, zero, fractional, overflowing, client-priced, or out-of-range values valid? Define the rule at the state boundary; include precision, time zone, effective-date and clock-skew assumptions when relevant. |
-| 9. Resource leases and cleanup | `RESOURCE-LEAK` | Are cursors, readers, connections, locks, leases, and reservations released on success, error, cancellation, and timeout? A lease needs expiry/fencing if ownership can outlive a worker. |
-| 10. Degradation and error swallowing | `ERROR-SWALLOW` | Can a failed step, unawaited call, permissive fallback, or caught exception return apparent success after partial work? Specify observable failure and compensation/reconciliation where atomic rollback is impossible. |
+| 9. Resource leases and cleanup | `RESOURCE-LEAK` | Are cursors, readers, connections, locks, leases, and reservations released on success, error, cancellation, timeout, and early abort? Can publication before fallible initialization or cleanup gated on a late activation flag leave invalid ownership/state for teardown or another request on a surviving worker? A lease needs expiry/fencing if ownership can outlive a worker. |
+| 10. Degradation and error swallowing | `ERROR-SWALLOW` | Can a failed step, unawaited call, permissive fallback, or caught exception return apparent success after partial work? Even when failure is visible, verify rollback/reset before a later consumer uses shared or pooled state. Specify observable failure and compensation/reconciliation where atomic rollback is impossible. |
 | 11. Perimeter inversion and ambient trust | `PERIMETER-BYPASS` | Can a direct API, batch path, or MCP tool bypass gateway/UI/Forms checks? Validate forwarded identity only from an authenticated trusted hop; authorize the operation and resource at every exposed entry point. |
 | 12. Data-driven authorization decoupling | `FAIL-OPEN-AUTH` | Do policy-table errors, null/wildcard scope, missing session context, or authorization timeouts expand access? Fail closed and distinguish deny from unavailable policy data, including database-level policy functions and role/privilege tables. |
 | 13. Agentic tool-call and LLM boundaries | `AGENTIC-TOOL-LEAK` | Can untrusted model context or tool results cause a privileged state change? Bind tool authority to the invoking principal and action, independently validate arguments and protected resources, and require appropriate approval for irreversible actions. |

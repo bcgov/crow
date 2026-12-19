@@ -142,7 +142,7 @@ If available:
 2. Use `list_projects` to check if the repository (or service directory) is already indexed in the knowledge graph.
 3. If not indexed or if the index is outdated, run `index_repository` with `repo_path` set to the repository or service directory path to index the code.
 4. **Establish attack surface coverage baseline** by using knowledge graph tools to enumerate:
-   - All HTTP/API entry points (controllers, route handlers, message consumers) via `get_architecture` and `search_graph`
+   - All HTTP/API/message entry points via `get_architecture` and `search_graph`, including pre-controller parsers, decompression, binders, early callbacks, session decoders, and sink wrappers
    - All authentication and authorization checkpoints (middleware, decorators, filters)
    - All database access points (repositories, DAOs, query builders, raw SQL execution)
    - All external integration points (HTTP clients, message producers, SMTP, file I/O with external input)
@@ -193,7 +193,12 @@ Apply the same module's dependency audit: run the service's ecosystem-native out
 
 Analyze all security domains defined in the template scope. Leverage knowledge graph tools (if indexed in Step 3), file reading, and search tools. Do not rely on the SonarQube scan for this step.
 
-**Before beginning analysis:** Read the detection pattern module files relevant to the detected tech stack (from Step 4). Use these patterns to guide manual code inspection for vulnerabilities that SonarQube does not effectively detect.
+**Before beginning analysis:** Apply the cross-stack
+[target-informed method](../skills/crow-security-review/modules/target-informed-review.md)
+to target/deployment evidence, sourced historical primitives, falsifiable
+hypotheses, exceptional paths, and bounded variants. Read only the detection
+modules relevant to the observed stack and paths; historical theories do not
+replace baseline domain coverage.
 
 For shared services, canonical data, external decisions, proofs, or identity
 assurance, read `platform-data-and-proofs.md` for affected paths. Verify
@@ -201,7 +206,8 @@ minimization, scope, correlation, proof properties, fallback and audit context;
 do not report policy-unknown gaps as confirmed findings.
 
 For state changes, concurrent writers, tenant scope, retries, database
-policies, legacy Forms/PL/SQL, or privileged tools, read
+policies, legacy Forms/PL/SQL, privileged tools, or shared state surviving
+failed initialization or cleanup, read
 `stateful-logic-review.md` for affected paths and complete template §5.3
 with reviewed/unreviewed entry points, evidence and verified defenses.
 

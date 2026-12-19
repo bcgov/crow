@@ -2,6 +2,11 @@
 
 ## Step 1: Homework
 
+Apply [research integrity](../../crow-agent-skill-authoring/modules/research-integrity.md)
+to searched evidence and technology comparisons. Set questions and sampling
+criteria before inspecting results; keep defaults/preferences separate from
+observations and allow new contrary evidence to revise a recommendation.
+
 Before asking questions:
 
 1. Identify the business capability, users, existing systems, delivery stage,

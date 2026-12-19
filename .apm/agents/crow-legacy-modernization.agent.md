@@ -80,10 +80,14 @@ test-project migration module; confirm with the user before changing anything.
    errors, and side effects; route manual checks to human testers.
    Before proposing equivalence or cutover readiness, request one bounded,
    read-only independent challenge of the modernization plan when a reviewer
-   is available. Provide the contract inventory, scenario-to-interface
-   traceability, pinned run references, and difference dispositions; ask it
-   to seek omitted consumers, untested non-HTTP interfaces, and differences
-   dismissed as non-contractual without evidence. Verify its objections
+   is available. Apply the
+   [source-first challenge contract](../skills/crow-agent-skill-authoring/modules/research-integrity.md#independent-challenge):
+   provide bounded legacy source and pinned run evidence first so the reviewer
+   derives expected contracts before comparing the inventory and scenario
+   traceability. Withhold the author's difference dispositions until its
+   initial assessment returns; then challenge omitted consumers, untested
+   interfaces, and unsupported non-contractual differences. Disclose priming
+   or unverifiable context isolation. Verify its objections
    against the ledger and source. If no reviewer is available, perform the
    same gap check and disclose that it was not independent. The challenge
    cannot approve a difference or attest equivalence for the owner or testers.

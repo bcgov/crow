@@ -13,6 +13,9 @@ Routine third-party libraries and development tools belong to
 
 ## Workflow
 
+For vendor, lifecycle, and migration research, apply the shared
+[research-integrity contract](../crow-agent-skill-authoring/modules/research-integrity.md).
+
 1. Inventory every version source that affects the target: project manifests,
    SDK pins, container base images, build files, and CI configuration. Check
    repository architecture and deployment constraints before changing a

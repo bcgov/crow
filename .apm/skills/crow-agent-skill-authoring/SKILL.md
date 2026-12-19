@@ -20,6 +20,7 @@ Use this skill when adding or changing agents, skills, modules, templates, or th
 6. Use the templates in [`resources/`](resources/) as starting structures, not as content to copy blindly.
 7. Load [`modules/collection-management.md`](modules/collection-management.md) when a Crow collection, package subset, or distribution manifest changes.
 8. Load [`modules/interaction-contracts.md`](modules/interaction-contracts.md) when an agent interviews users, writes or updates documents, reports completion, hands work to another agent, reads a live provider, or resumes prior work.
+9. Load [`modules/research-integrity.md`](modules/research-integrity.md) when searches select evidence for material claims or an independent challenge; routine bounded file/symbol lookups do not need it.
 
 ## Authoring loop
 
