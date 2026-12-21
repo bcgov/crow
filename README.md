@@ -49,7 +49,7 @@ than copying Crow into every project.
 For an exact, reproducible install of this release, use:
 
 ```powershell
-apm install bcgov/crow#v1.0.3 --global --target copilot
+apm install bcgov/crow#v1.1.0 --global --target copilot
 ```
 
 ### Updating an installation
@@ -61,7 +61,7 @@ apm update --global --target copilot
 ```
 
 For Crow installed from `#stable`, this picks up the latest published stable
-release. An exact version tag such as `#v1.0.3` remains pinned to that release;
+release. An exact version tag such as `#v1.1.0` remains pinned to that release;
 to follow future releases, install the full package from `#stable` above once.
 APM refreshes the resolved commit in the global lockfile; do not edit it
 manually.
@@ -191,6 +191,19 @@ ref follows the default branch and can include unreleased commits. The two
 legacy collection addresses remain for update compatibility rather than as
 separately curated packages.
 
+### 7. Optional project context
+
+For repository context setup or maintenance, use the
+**[Crow Project Context Agent](.apm/agents/crow-project-context.agent.md)**.
+It reviews existing `crow.config` and Copilot instructions, or offers to create
+them independently with per-file approval. Instructions point to project
+context rather than duplicating its settings and resource details. Existing
+human-authored instructions receive material best-practice recommendations,
+not cosmetic rewrites. Later runs reassess both files against current
+repository evidence, relevant Crow guidance, and live client documentation.
+This workflow does not install tools, modify client configuration, or run the
+application tasks described by those references.
+
 ## Agents
 
 - [Crow High Availability Design Agent](.apm/agents/crow-high-availability.agent.md) —
@@ -200,6 +213,9 @@ separately curated packages.
 - [Crow Getting Started Agent](.apm/agents/crow-getting-started.agent.md) —
   Interviews developers and teaches task-specific, client-aware prompts,
   including coordinated multi-agent work. Guidance only, not execution.
+- [Crow Project Context Agent](.apm/agents/crow-project-context.agent.md) —
+  Creates, reviews, and refreshes safe project references and optional
+  complementary Copilot instructions with separate approvals.
 - [Crow CI Pipeline Agent](.apm/agents/crow-ci-pipelines.agent.md) — Assesses
   and builds Java/.NET/PHP CI across GitHub Actions, Azure Pipelines, and
   Jenkins. Migrates classic builds to Azure YAML, supports retained classic
@@ -286,7 +302,8 @@ separately curated packages.
 - [**crow-executive-report**](.apm/skills/crow-executive-report/SKILL.md) —
   Executive security and architecture reporting.
 - [**crow-project-context**](.apm/skills/crow-project-context/SKILL.md) —
-  Safe public project memory and provider references.
+  Safe public project memory and provider references, with explicit setup
+  and maintenance of complementary, non-duplicative Copilot instructions.
 - [**crow-raven-setup**](.apm/skills/crow-raven-setup/SKILL.md) — Selective
   Raven and codebase-memory-mcp setup and maintenance.
 - [**crow-security-review**](.apm/skills/crow-security-review/SKILL.md) —
@@ -329,7 +346,7 @@ apm install
 apm pack --archive --output build
 ```
 
-The resulting archive is `build/bcgov-crow-1.0.3.zip`. See
+The resulting archive is `build/bcgov-crow-1.1.0.zip`. See
 [crow-release](.apm/skills/crow-release/SKILL.md) for release gates and
 [crow-agent-skill-authoring](.apm/skills/crow-agent-skill-authoring/SKILL.md)
 for the asset authoring workflow.

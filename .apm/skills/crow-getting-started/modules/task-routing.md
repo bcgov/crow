@@ -25,11 +25,14 @@ its procedure. Do not load every linked skill.
 | Replace legacy technology without changing external contracts or its datastore | [Crow Legacy Modernization Agent](../../../agents/crow-legacy-modernization.agent.md) | An engine/schema/contract redesign cannot be silently included in this preservation workflow. |
 | Re-platform with separately approved data, API, or UX changes; coordinate several domains | A coordinator in the client's normal agent session, using [multi-agent.md](multi-agent.md) | Use existing specialist owners; separately scope changes outside the legacy-modernization contract. |
 | Summarize architecture and security reports for executives | [Crow Executive Summary Report Agent](../../../agents/crow-executive-report.agent.md) | Required source reports must exist; summaries are not new security evidence. |
+| Create, review, or refresh project context and Copilot instructions | [Crow Project Context Agent](../../../agents/crow-project-context.agent.md) | Optional complementary files with separate approvals; existing files are reviewed for material drift, not cosmetic rewrites. |
 | Set up or maintain Raven and code intelligence | [Crow Raven Setup Agent](../../../agents/crow-raven-setup.agent.md) | Installations and configuration changes remain separately approved. |
 | Author or review Crow customizations | [Crow Agent & Skill Authoring Agent](../../../agents/crow-agent-skill-authoring.agent.md) or [Crow Agent & Skill Review Agent](../../../agents/crow-agent-skill-review.agent.md) | Choose authoring versus read-only review. |
 | Prepare a Crow release | [crow-release](../../crow-release/SKILL.md) | Maintainer workflow with explicit publication and version gates. |
 
-Read [crow-project-context](../../crow-project-context/SKILL.md) only when
-existing `crow.config` references are needed. Do not create or update it
-during onboarding. If no route fits, name the gap and offer the client's
+Read [crow-project-context](../../crow-project-context/SKILL.md) in reference
+mode when existing `crow.config` references are needed. For explicit context
+setup/maintenance requests, recommend its agent; do not execute that workflow
+or create/update either file during onboarding. Do not interrupt unrelated
+tasks just because a file is absent. If no route fits, name the gap and offer the client's
 normal agent with verified relevant skills; do not force a misleading match.
