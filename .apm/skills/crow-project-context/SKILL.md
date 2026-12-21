@@ -1,6 +1,6 @@
 ---
 name: crow-project-context
-description: Reads and safely maintains the public-reference project memory in a repository-root crow.config file, including Sonar settings and provider-neutral CI/CD, work-tracking, repository, and documentation references.
+description: Reads public project references from crow.config; on explicit setup or maintenance requests, creates or reviews that context and complementary Copilot instructions without duplicating project details.
 ---
 
 # Crow Project Context
@@ -11,6 +11,25 @@ locations, or must record a resource supplied during the current task.
 Personal technology preferences are separate from this project-reference
 manifest; use the [technology-preferences module](../crow-solution-architecture/modules/technology-preferences.md)
 and user-local store, not `crow.config`, for those choices.
+
+## Modes and routing
+
+- **Reference use (default):** Follow the workflow below when another agent
+  needs project references. Do not offer setup, review instruction files, or
+  ask maintenance questions during that agent's ordinary task.
+- **Explicit setup, review, or maintenance:** Use the
+  [Crow Project Context Agent](../../agents/crow-project-context.agent.md), or
+  this skill with a capable general agent. Load
+  [context maintenance](modules/context-maintenance.md); load
+  [Copilot instruction guidance](modules/copilot-instructions.md) when
+  assessing or proposing instructions. Review both existing outputs; neither
+  file's existence proves it is current. A review request alone permits no
+  writes.
+
+`crow.config` owns structured project/tool references. Copilot instructions
+own concise behavioral guidance and explicitly point readers to that context
+when relevant. Do not copy its selectors, settings, or resource details into
+instructions, or turn the config into a second instruction document.
 
 ## Workflow
 
@@ -95,3 +114,5 @@ is project memory, not a credential store.
   repository.
 - A `crow.config` mutation was explicitly requested or confirmed by the user.
 - No internal URL, secret, response body, absolute path, or token was written.
+- Setup/maintenance runs also satisfy the routed module's completion checks;
+  ordinary reference use does not trigger those workflows.
