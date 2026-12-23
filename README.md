@@ -49,7 +49,7 @@ than copying Crow into every project.
 For an exact, reproducible install of this release, use:
 
 ```powershell
-apm install bcgov/crow#v1.1.0 --global --target copilot
+apm install bcgov/crow#v1.1.1 --global --target copilot
 ```
 
 ### Updating an installation
@@ -61,7 +61,7 @@ apm update --global --target copilot
 ```
 
 For Crow installed from `#stable`, this picks up the latest published stable
-release. An exact version tag such as `#v1.1.0` remains pinned to that release;
+release. An exact version tag such as `#v1.1.1` remains pinned to that release;
 to follow future releases, install the full package from `#stable` above once.
 APM refreshes the resolved commit in the global lockfile; do not edit it
 manually.
@@ -152,6 +152,13 @@ Sonar MCP is already configured (`sonar` in the Raven catalog or
 `sonar-mcp`) or selected during setup, it also sets up the local SonarScanner
 CLI and .NET/MSBuild scanner when a compatible .NET SDK is available, checks official
 stable releases during setup or maintenance, and asks before upgrades.
+For .NET integration, Raven requires the MSBuild scanner beside each
+versioned CLI through an `msbuild` link; a global .NET tool alone is
+insufficient. Setup verifies Raven's actual resolver and both scanner startups without running analysis,
+including after CLI promotion or rollback. Without a compatible SDK, CLI-only
+setup uses CLI version checks for promotion and rollback, leaves MSBuild
+archives/links untouched, and reports MSBuild blocked. Installation, Raven
+integration, MCP environment visibility, and full analysis are reported separately.
 
 Setup state is user-local under `~/.crow/raven-setup` by default. Do not
 commit it or put Raven credentials in a repository.
@@ -346,7 +353,7 @@ apm install
 apm pack --archive --output build
 ```
 
-The resulting archive is `build/bcgov-crow-1.1.0.zip`. See
+The resulting archive is `build/bcgov-crow-1.1.1.zip`. See
 [crow-release](.apm/skills/crow-release/SKILL.md) for release gates and
 [crow-agent-skill-authoring](.apm/skills/crow-agent-skill-authoring/SKILL.md)
 for the asset authoring workflow.

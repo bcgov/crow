@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { applyClientConfig, previewClientConfig } from "./client-config.mjs";
+import { verifyScannerIntegration } from "./verify-sonar-scanners.mjs";
 import {
   acceptVerification, clientVerifiedServers, editInTerminal, helperCapabilities, installationKey, invokeHelper, readProgress,
   ravenEnvironment, recordClientProof, retryServers, saveProgress, selectedInstalledServers, terminalInvocation
@@ -57,6 +58,135 @@ import {
 const script = fileURLToPath(new URL("./crow-raven-setup.mjs", import.meta.url));
 
 const noManagedUpdateVersions = () => ({ raven: null, codebaseMemory: null });
+
+function scannerFixture() {
+  const root = mkdtempSync(join(tmpdir(), "crow-scanners-"));
+  const resolverModule = join(root, "sonar-scanner.mjs");
+  writeFileSync(resolverModule, `export function getScannerPath(bin) {
+    return bin === "dotnet" ? ${JSON.stringify(join(root, "dotnet"))} : bin;
+  }`);
+  const cliRoot = join(root, "cli");
+  mkdirSync(join(cliRoot, "bin"), { recursive: true });
+  const cliPath = join(cliRoot, "bin", "sonar-scanner");
+  writeFileSync(cliPath, "");
+  const options = { resolverModule, scannerBin: cliPath, cliVersion: "1.2.3", msbuildVersion: "4.5.6" };
+  const calls = [];
+  const launch = (command, args) => {
+    calls.push({ command, args });
+    return { status: 0, stdout: command.endsWith("sonar-scanner")
+      ? "SonarScanner CLI 1.2.3" : "SonarScanner for .NET 4.5.6\nUsage: begin | end" };
+  };
+  return { root, cliRoot, options, calls, launch };
+}
+
+test("scanner integration rejects a global-tool-only installation without starting an analysis", async () => {
+  const fixture = scannerFixture();
+  try {
+    const globalTools = join(fixture.root, ".dotnet", "tools");
+    mkdirSync(globalTools, { recursive: true });
+    writeFileSync(join(globalTools, "dotnet-sonarscanner"), "global tool inventory is not Raven integration");
+    await assert.rejects(verifyScannerIntegration(fixture.options, fixture.launch), /ENOENT/);
+    assert.deepEqual(fixture.calls, []);
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
+test("scanner integration checks the derived executable and generic CLI without analysis arguments", async () => {
+  const fixture = scannerFixture();
+  try {
+    mkdirSync(join(fixture.cliRoot, "msbuild"));
+    const scanner = join(fixture.cliRoot, "msbuild", "SonarScanner.MSBuild.exe");
+    writeFileSync(scanner, "");
+    const result = await verifyScannerIntegration(fixture.options, fixture.launch);
+    assert.equal(result.msbuild.path, scanner);
+    assert.equal(result.ravenIntegration, "verified-in-this-process");
+    assert.equal(result.mcpEnvironment, "unverified");
+    assert.equal(result.analysis, "not-run");
+    assert.deepEqual(fixture.calls, [
+      { command: scanner, args: [] },
+      { command: fixture.options.scannerBin, args: ["--version"] }
+    ]);
+    await assert.rejects(verifyScannerIntegration(fixture.options, () => ({
+      status: 1, stderr: "scanner startup failed"
+    })), /code 1.*[\s\S]*scanner startup failed/);
+    await assert.rejects(verifyScannerIntegration(fixture.options, () => ({
+      status: 0, stdout: "SonarScanner for .NET 4.5.7\nUsage: begin | end"
+    })), /Expected SonarScanner 4.5.6 usage/);
+    const shortBanner = await verifyScannerIntegration(
+      { ...fixture.options, msbuildVersion: "4.5" },
+      (command) => ({ status: 0, stdout: command === scanner
+        ? "SonarScanner for .NET 4.5\nUsage: begin | end" : "SonarScanner CLI 1.2.3" })
+    );
+    assert.equal(shortBanner.msbuild.usageVersion, "4.5");
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
+test("scanner launch failures include actionable diagnostics in the CLI-visible message", async () => {
+  const fixture = scannerFixture();
+  try {
+    mkdirSync(join(fixture.cliRoot, "msbuild"));
+    const scanner = join(fixture.cliRoot, "msbuild", "SonarScanner.MSBuild.exe");
+    writeFileSync(scanner, "");
+    for (const code of ["ENOENT", "EACCES", "ETIMEDOUT"]) {
+      const launchError = Object.assign(new Error(`spawnSync ${scanner} ${code}`), { code });
+      await assert.rejects(verifyScannerIntegration(fixture.options, () => ({ error: launchError })), (error) => {
+        assert.equal(error.message, `Scanner startup failed: ${scanner}: ${launchError.message}`);
+        assert.equal(error.cause, launchError);
+        return true;
+      });
+    }
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
+test("scanner integration rejects Raven test bypass even with a valid resolver", async () => {
+  const previous = process.env.NODE_ENV;
+  try {
+    process.env.NODE_ENV = "test";
+    await assert.rejects(verifyScannerIntegration({}), /test-mode bypass/);
+  } finally {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  }
+});
+
+test("scanner integration launches the derived DLL with the resolved dotnet host", async () => {
+  const fixture = scannerFixture();
+  try {
+    mkdirSync(join(fixture.cliRoot, "msbuild"));
+    const dll = join(fixture.cliRoot, "msbuild", "SonarScanner.MSBuild.dll");
+    const dotnet = join(fixture.root, "dotnet");
+    writeFileSync(dll, "");
+    writeFileSync(dotnet, "");
+    assert.equal((await verifyScannerIntegration(fixture.options, fixture.launch)).msbuild.path, dll);
+    assert.deepEqual(fixture.calls[0], { command: dotnet, args: [dll] });
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
+test("CLI promotion requires a new MSBuild link and rollback restores the original integrated pair", async () => {
+  const fixture = scannerFixture();
+  const current = join(fixture.root, "current");
+  const next = join(fixture.root, "next-cli");
+  const msbuild = join(fixture.root, "msbuild-4.5.6");
+  try {
+    mkdirSync(msbuild);
+    writeFileSync(join(msbuild, "SonarScanner.MSBuild.exe"), "");
+    symlinkSync(msbuild, join(fixture.cliRoot, "msbuild"), "junction");
+    symlinkSync(fixture.cliRoot, current, "junction");
+    const options = { ...fixture.options, scannerBin: join(current, "bin", "sonar-scanner") };
+    assert.equal((await verifyScannerIntegration(options, fixture.launch)).toolInstalled, true);
+    mkdirSync(join(next, "bin"), { recursive: true });
+    writeFileSync(join(next, "bin", "sonar-scanner"), "");
+    unlinkSync(current);
+    symlinkSync(next, current, "junction");
+    await assert.rejects(verifyScannerIntegration(options, fixture.launch), /ENOENT/);
+    symlinkSync(msbuild, join(next, "msbuild"), "junction");
+    assert.equal((await verifyScannerIntegration(options, fixture.launch)).toolInstalled, true);
+    unlinkSync(current);
+    symlinkSync(fixture.cliRoot, current, "junction");
+    assert.equal((await verifyScannerIntegration(options, fixture.launch)).toolInstalled, true);
+    unlinkSync(join(fixture.cliRoot, "msbuild"));
+    await assert.rejects(verifyScannerIntegration(options, fixture.launch), /ENOENT/);
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
 
 test("Raven helpers isolate Windows PowerShell module lookup without changing the parent", () => {
   const environment = { PSModulePath: "incompatible", psmodulepath: "also-incompatible", Path: "keep",
