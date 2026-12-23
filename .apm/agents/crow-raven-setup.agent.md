@@ -136,7 +136,8 @@ workflow below; unresolved selection must be clarified first.
    agent executes the approved scanner commands with `execute`; the Raven
    setup script does not manage scanners. Surface command failures explicitly.
    If no compatible .NET SDK is available, report that the MSBuild scanner is
-   blocked; do not install the SDK without separate approval.
+   blocked and use the module's CLI-only plan without MSBuild archive/link
+   changes; do not install the SDK without separate approval.
 6. Own credential entry and repair using
    [resumable onboarding](../skills/crow-raven-setup/modules/onboarding.md).
    Installation must finish without service credentials before this phase.
@@ -192,14 +193,16 @@ workflow below; unresolved selection must be clarified first.
    provider evidence.
    Do not treat process survival or tool discovery as authentication.
    Report a server without a safe read-only probe as pending, not passed.
-   When Sonar MCP is installed
-   or selected, follow the scanner module's no-analysis integration gate:
+   When Sonar MCP is installed or selected and a compatible SDK is available,
+   follow the scanner module's no-analysis integration gate:
    use the installed Raven's actual `getScannerPath`, require the exact derived
    MSBuild file, launch it without arguments for usage/version, and verify
    the generic CLI. Never use Raven's test bypass or global-tool inventory
    as integration evidence. Recheck after each CLI promotion or rollback.
-   If no compatible SDK is available, skip the MSBuild scanner
-   command check and report it as blocked. Verify the MCP process path using
+   If no compatible SDK is available, follow the module's CLI-only branch:
+   skip MSBuild archive/link changes and the combined verifier, gate CLI
+   promotion/rollback on CLI version checks, and report MSBuild blocked.
+   Verify the MCP process path using
    the selected client's configured environment or user PATH and restart the
    client when required. If its effective environment cannot be confirmed,
    report local scanner verification separately from MCP visibility.
@@ -251,8 +254,10 @@ workflow below; unresolved selection must be clarified first.
 - For local or mixed requests with Sonar, report tool installation, Raven
   integration, MCP visibility, and full analysis separately. With a compatible
   SDK, the scanner module's actual-resolver/file/startup gate passes without
-  analysis or test bypass, including after CLI promotion/rollback; otherwise
-  MSBuild is blocked. Unknown client environment means visibility unverified.
+  analysis or test bypass, including after CLI promotion/rollback. Without a
+  compatible SDK, independent CLI version checks gate promotion/rollback,
+  MSBuild is blocked, and no MSBuild changes or combined verifier run.
+  Unknown client environment means visibility unverified.
   Setup alone never establishes that a full analysis succeeded.
 - Update behavior, rollback location, and the current delivery assurance level
   are reported clearly.

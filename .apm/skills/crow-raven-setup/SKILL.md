@@ -138,13 +138,16 @@ workflow; clarify unresolved selection before inspecting state.
    or the required restart, then record only actually observed checks with
    `client-proof` as defined in the onboarding module. Report installed, configured, protocol,
    authenticated, and client-visible status separately, keeping pending
-   read-only probes explicit. When Sonar MCP is installed or selected,
-   verify the scanner module's no-analysis integration gate using the installed
-   Raven resolver and exact derived MSBuild file, not global-tool inventory.
+   read-only probes explicit. When Sonar MCP is installed or selected and a
+   compatible SDK is available, verify the scanner module's no-analysis
+   integration gate using the installed Raven resolver and exact derived
+   MSBuild file, not global-tool inventory. Otherwise follow its CLI-only
+   branch: gate promotion/rollback on CLI version checks, skip MSBuild changes
+   and the combined verifier, and report MSBuild blocked.
    Recheck each CLI promotion/rollback and report tool installation, Raven
    integration, MCP environment visibility, and full analysis separately.
-   Verify the .NET scanner only when the compatible SDK is available. On every subsequent setup or
-   maintenance invocation, check for newer compatible stable scanner releases
+   On every subsequent setup or maintenance invocation, check for newer
+   compatible stable scanner releases
    and offer updates for confirmation. Report delivery assurance, versions,
    the previous rollback target, and any failed checks.
 
@@ -164,8 +167,10 @@ Run `node scripts/crow-raven-setup.mjs help` for the command contract.
 - Setup or maintenance verification succeeds without hidden fallback.
 - Authentication failures retain installed artifacts; pending client checks
   or a required restart never count as a working client implementation.
-- For local or mixed requests with Sonar, the scanner module's actual-resolver,
-  derived-file and no-argument startup checks pass, without test bypass, after
-  installation and each CLI promotion/rollback; otherwise report the blocker.
+- For local or mixed requests with Sonar and a compatible SDK, the scanner
+  module's actual-resolver, derived-file and no-argument startup checks pass,
+  without test bypass, after installation and each CLI promotion/rollback.
+  Without that SDK, CLI-only version checks gate installation, promotion and
+  rollback; no MSBuild changes or combined verifier run, and MSBuild is blocked.
   Tool installation, Raven integration and MCP visibility remain distinct.
   Setup does not run or prove a full analysis.

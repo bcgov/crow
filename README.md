@@ -152,11 +152,13 @@ Sonar MCP is already configured (`sonar` in the Raven catalog or
 `sonar-mcp`) or selected during setup, it also sets up the local SonarScanner
 CLI and .NET/MSBuild scanner when a compatible .NET SDK is available, checks official
 stable releases during setup or maintenance, and asks before upgrades.
-Raven requires the MSBuild scanner beside each versioned CLI through an
-`msbuild` link; a global .NET tool alone is insufficient. Setup verifies
-Raven's actual resolver and both scanner startups without running analysis,
-including after CLI promotion or rollback. Installation, Raven integration,
-MCP environment visibility, and full analysis are reported separately.
+For .NET integration, Raven requires the MSBuild scanner beside each
+versioned CLI through an `msbuild` link; a global .NET tool alone is
+insufficient. Setup verifies Raven's actual resolver and both scanner startups without running analysis,
+including after CLI promotion or rollback. Without a compatible SDK, CLI-only
+setup uses CLI version checks for promotion and rollback, leaves MSBuild
+archives/links untouched, and reports MSBuild blocked. Installation, Raven
+integration, MCP environment visibility, and full analysis are reported separately.
 
 Setup state is user-local under `~/.crow/raven-setup` by default. Do not
 commit it or put Raven credentials in a repository.

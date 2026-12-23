@@ -73,8 +73,8 @@ Check the SDK and the selected .NET archive's runtime requirements against
 official guidance. Prefer the portable .NET archive with
 `SonarScanner.MSBuild.dll` when compatible; use an official executable archive
 only on its supported platform with its required runtime. Raven still builds
-.NET projects with `dotnet`. If no compatible SDK is installed, report MSBuild
-scanning as blocked and ask
+.NET projects with `dotnet`. If no compatible SDK is installed, use the
+CLI-only branch below, report MSBuild scanning as blocked, and ask
 separately whether the user wants official .NET SDK installation guidance.
 Approval to install SonarScanner is not approval to install the SDK. Do not
 install the SDK implicitly or report an unavailable .NET scanner command as
@@ -95,8 +95,9 @@ check the .NET scanner's SDK/runtime requirements. If either version
 is unknown, report that compatibility is unverified and do not describe the
 scanner as confirmed compatible. Use exact stable versions, never a
 prerelease or a version copied from an old prompt. If an official release
-source is unavailable, report the failure and defer the install or update
-rather than guessing.
+source is unavailable, report the failure and defer that scanner's install
+or update rather than guessing. An unavailable .NET release source does not
+block CLI-only setup.
 
 ## Preview and install
 
@@ -112,12 +113,54 @@ Before any install or update, show a separate scanner plan containing:
 - the prior paired versions, paths and links, and exact rollback actions; and
 - the user-local state file to be created or updated.
 
+For CLI-only setup, mark MSBuild as blocked and omit its archive and link
+changes from the plan; existing MSBuild installations remain untouched.
+
 Require explicit confirmation before downloading, extracting, changing links,
 environment, or state. Use exact official HTTPS archives, verify SHA-256
 against trusted publisher metadata before extraction (for example,
 `Get-FileHash -Algorithm SHA256`), and stop on a mismatch. A locally computed
 hash alone is not verification. If a trusted digest is unavailable, report
 the blocker; do not silently downgrade to HTTPS-only verification.
+
+### CLI-only branch: no compatible .NET SDK
+
+Install or update the generic CLI independently; do not download/extract an
+MSBuild archive, create/retarget any `msbuild` link, or run the combined
+integration verifier. Preserve existing MSBuild archives and links. Keep the
+same approval, checksum, versioned staging, recovery-snapshot and environment
+requirements as the integrated branch.
+
+1. Stage only the CLI in
+   `~/.crow/sonar-scanners/sonar-scanner-cli/<exact-cli-version>/`. Never
+   overwrite an existing version directory; verify it for reuse or stop.
+   Run its absolute binary with `--version` (`sonar-scanner.bat` on Windows);
+   require exit zero and SonarScanner output with the approved exact CLI version.
+2. Only after that check passes, promote `current` to the staged CLI root.
+   Use the installed Raven's actual `getScannerPath` to resolve
+   `SONAR_SCANNER_BIN || "sonar-scanner"` in the intended launch environment
+   (or the explicit per-scan selector). Require an absolute existing CLI
+   file, then run that resolved binary with `--version` and the same checks.
+   This is a CLI-only check, not the combined verifier.
+3. If the post-promotion check fails, restore the previous CLI target and
+   approved environment settings, repeat the CLI version check, and report
+   both failures if recovery also fails. For a later approved rollback,
+   verify the previous CLI by absolute path before restoring `current`, then
+   repeat the effective-selector check. A first-install rollback instead
+   restores observed absence and verifies removal of the new managed link.
+4. Record the current/previous CLI versions and paths plus observed layout
+   history, retaining untouched MSBuild inventory. Do not invent absence or
+   mark MSBuild integration passed. Report CLI installation/version separately,
+   MSBuild **blocked: no compatible .NET SDK**, MCP visibility as observed or
+   unverified, and full analysis **not run**.
+
+Once a compatible SDK is separately installed, obtain a new approved plan
+for MSBuild and follow the integrated branch; CLI-only success is not a
+substitute for its integration check.
+
+### Integrated branch: compatible .NET SDK
+
+Only this branch requires the MSBuild archive/link and combined verifier:
 
 1. Stage the CLI in
    `~/.crow/sonar-scanners/sonar-scanner-cli/<exact-cli-version>/` and the
@@ -142,8 +185,8 @@ the blocker; do not silently downgrade to HTTPS-only verification.
    `~/.crow/sonar-scanners/sonar-scanner-cli/current`; keep its `bin` on the
    approved MCP PATH. Re-run the verifier using the effective scanner selector,
    including any `SONAR_SCANNER_BIN` override, not just the staged path.
-4. On **every CLI promotion or rollback**, verify/recreate the destination
-   version's `msbuild` link before changing `current`, even if the MSBuild
+4. On **every integrated CLI promotion or rollback**, verify/recreate the
+   destination version's `msbuild` link before changing `current`, even if the MSBuild
    version did not change. The link lives inside each versioned CLI, not
    independently under `current`. For an MSBuild-only update, preview the
    active CLI link retargeting and preserve its previous target for rollback.
@@ -203,7 +246,9 @@ or separate repair-state file must be reconciled against actual files and
 links before adoption; do not overwrite or discard it.
 
 For rollback, show the full current/previous pair and obtain confirmation.
-Restore the destination CLI's recorded `msbuild` target before repointing
+Without a compatible SDK, follow the CLI-only rollback checks above and do
+not modify MSBuild archives or links. For integrated rollback, restore the
+destination CLI's recorded `msbuild` target before repointing
 `current`. Restore any approved scanner environment override too, then run
 the same verifier against the effective selector. On first-install rollback,
 remove only the new managed links whose prior absence was observed, without
@@ -224,6 +269,10 @@ CLI and optional Copilot update hook do not track SonarScanner versions, so
 scanner checks require invoking the Raven Setup Agent.
 
 ### Required no-analysis integration check
+
+This combined check applies only to the integrated branch with a compatible
+SDK. CLI-only promotion and rollback use the independent CLI version checks
+above; a blocked MSBuild prerequisite must not prevent those checks.
 
 Use the resolver module from the **selected installed Raven runtime**, not a
 copied resolver or another Raven checkout. For bundled releases it is under
@@ -251,9 +300,7 @@ MSBuild executable/DLL (EXE first, as in Raven), launches it **without scanner
 arguments** (DLL via `dotnet <derived-dll>`), requires exit zero plus usage
 and the expected usage-banner version, then requires the CLI's `--version` to succeed.
 It refuses `NODE_ENV=test` and `globalThis.vi`; do not enable Raven's test
-bypass, mock files, or use `runScan` to validate a real installation. When
-the SDK is unavailable, verify the CLI alone and report MSBuild blocked,
-not integration passed.
+bypass, mock files, or use `runScan` to validate a real installation.
 
 Report these independently:
 
