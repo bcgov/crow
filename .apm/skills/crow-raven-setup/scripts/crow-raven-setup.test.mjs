@@ -120,6 +120,23 @@ test("scanner integration checks the derived executable and generic CLI without 
   } finally { rmSync(fixture.root, { recursive: true, force: true }); }
 });
 
+test("scanner launch failures include actionable diagnostics in the CLI-visible message", async () => {
+  const fixture = scannerFixture();
+  try {
+    mkdirSync(join(fixture.cliRoot, "msbuild"));
+    const scanner = join(fixture.cliRoot, "msbuild", "SonarScanner.MSBuild.exe");
+    writeFileSync(scanner, "");
+    for (const code of ["ENOENT", "EACCES", "ETIMEDOUT"]) {
+      const launchError = Object.assign(new Error(`spawnSync ${scanner} ${code}`), { code });
+      await assert.rejects(verifyScannerIntegration(fixture.options, () => ({ error: launchError })), (error) => {
+        assert.equal(error.message, `Scanner startup failed: ${scanner}: ${launchError.message}`);
+        assert.equal(error.cause, launchError);
+        return true;
+      });
+    }
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
 test("scanner integration rejects Raven test bypass even with a valid resolver", async () => {
   const previous = process.env.NODE_ENV;
   try {

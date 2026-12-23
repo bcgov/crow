@@ -16,7 +16,7 @@ function checkOutput(run, command, args, version, usage = false) {
   const result = run(command, args, {
     encoding: "utf8", windowsHide: true, timeout: 30000, maxBuffer: 1024 * 1024, env: process.env
   });
-  if (result.error) throw new Error(`Scanner startup failed: ${command}`, { cause: result.error });
+  if (result.error) throw new Error(`Scanner startup failed: ${command}: ${result.error.message}`, { cause: result.error });
   const output = `${result.stdout || ""}\n${result.stderr || ""}`;
   if (result.status !== 0) {
     throw new Error(`Scanner exited with code ${result.status}: ${command}\n${output.trim()}`);
