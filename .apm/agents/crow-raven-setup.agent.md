@@ -130,7 +130,9 @@ workflow below; unresolved selection must be clarified first.
    .NET SDK is present, SonarScanner for .NET (MSBuild). Resolve exact stable
    versions from official release sources, show installation paths, PATH or
    client-environment changes, artifact verification, state-file changes, and
-   rollback steps. Obtain confirmation before installing or upgrading. The
+   rollback steps, including the independent versioned MSBuild archive and
+   each CLI version's adjacent `msbuild` link. A global .NET tool alone is
+   not discovered by Raven. Obtain confirmation before installing or upgrading. The
    agent executes the approved scanner commands with `execute`; the Raven
    setup script does not manage scanners. Surface command failures explicitly.
    If no compatible .NET SDK is available, report that the MSBuild scanner is
@@ -191,11 +193,12 @@ workflow below; unresolved selection must be clarified first.
    Do not treat process survival or tool discovery as authentication.
    Report a server without a safe read-only probe as pending, not passed.
    When Sonar MCP is installed
-   or selected, verify `sonar-scanner --version`. When a compatible .NET SDK
-   is available, verify the exact MSBuild scanner version with
-   `dotnet tool list --global` and confirm it starts by running
-   `dotnet sonarscanner` without arguments; do not run `begin` or `end` as a
-   setup check. If no compatible SDK is available, skip the MSBuild scanner
+   or selected, follow the scanner module's no-analysis integration gate:
+   use the installed Raven's actual `getScannerPath`, require the exact derived
+   MSBuild file, launch it without arguments for usage/version, and verify
+   the generic CLI. Never use Raven's test bypass or global-tool inventory
+   as integration evidence. Recheck after each CLI promotion or rollback.
+   If no compatible SDK is available, skip the MSBuild scanner
    command check and report it as blocked. Verify the MCP process path using
    the selected client's configured environment or user PATH and restart the
    client when required. If its effective environment cannot be confirmed,
@@ -245,10 +248,12 @@ workflow below; unresolved selection must be clarified first.
 - Codebase-memory-mcp passes startup verification. Locally selected Raven
   servers have explicit protocol, authentication, and actual client-visibility
   results; a pending check or restart never counts as completed setup.
-- For local or mixed requests, when Sonar MCP is installed or selected, the generic scanner is verified;
-  the MSBuild scanner is verified when a compatible .NET SDK is available, or
-  its missing prerequisite is reported. Report MCP visibility as unverified
-  whenever the client environment cannot be confirmed.
+- For local or mixed requests with Sonar, report tool installation, Raven
+  integration, MCP visibility, and full analysis separately. With a compatible
+  SDK, the scanner module's actual-resolver/file/startup gate passes without
+  analysis or test bypass, including after CLI promotion/rollback; otherwise
+  MSBuild is blocked. Unknown client environment means visibility unverified.
+  Setup alone never establishes that a full analysis succeeded.
 - Update behavior, rollback location, and the current delivery assurance level
   are reported clearly.
 - For local or mixed requests in Copilot clients, the hook decision was checked and a user-level hook was
