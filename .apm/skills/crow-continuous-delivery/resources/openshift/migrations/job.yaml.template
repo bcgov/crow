@@ -1,0 +1,57 @@
+# Separate operator-controlled artifact; NEVER part of an application sync unit.
+# Replace every placeholder from the immutable reviewed migration release.
+# CI produces and publishes the immutable migration image from the reviewed
+# migration sources; CD only invokes that artifact. Missing producer/source/
+# artifact binding leaves this gate open, including EF/PHP image packaging.
+# Each approved attempt needs a unique release/artifact/attempt name.
+# Every Emerald pod, including this Job, requires its own owner-chosen
+# DataClass: Low, Medium or High. Never inherit application classification.
+# Other tiers may omit this label only after their operator policy confirmation.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: "REPLACE_WITH_UNIQUE_RELEASE_ARTIFACT_ATTEMPT_NAME"
+  namespace: "REPLACE_WITH_EXISTING_MIGRATION_NAMESPACE"
+spec:
+  backoffLimit: 0
+  # Replace the whole quoted value with an unquoted positive integer.
+  activeDeadlineSeconds: "REPLACE_WITH_REVIEWED_POSITIVE_SECONDS"
+  template:
+    metadata:
+      labels:
+        "DataClass": "REPLACE_WITH_OWNER_CONFIRMED_MIGRATION_DATACLASS"
+    spec:
+      serviceAccountName: "REPLACE_WITH_SEPARATE_PREEXISTING_MIGRATION_SERVICEACCOUNT"
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migration
+          image: "REPLACE_WITH_REVIEWED_MIGRATION_REPOSITORY@sha256:REPLACE_WITH_64_LOWERCASE_HEX"
+          command: ["REPLACE_WITH_REVIEWED_MIGRATION_ENTRYPOINT"]
+          args: ["REPLACE_WITH_REVIEWED_ARTIFACT_ARGUMENTS"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          envFrom:
+            - secretRef:
+                name: "REPLACE_WITH_PREEXISTING_MIGRATION_SECRET_REFERENCE"
+          resources:
+            requests:
+              cpu: "REPLACE_WITH_REVIEWED_CPU_REQUEST"
+              memory: "REPLACE_WITH_REVIEWED_MEMORY_REQUEST"
+            limits:
+              cpu: "REPLACE_WITH_REVIEWED_CPU_LIMIT"
+              memory: "REPLACE_WITH_REVIEWED_MEMORY_LIMIT"
+          volumeMounts:
+            - name: temporary
+              mountPath: /tmp
+      volumes:
+        - name: temporary
+          emptyDir:
+            sizeLimit: "REPLACE_WITH_REVIEWED_TEMPORARY_STORAGE_LIMIT"

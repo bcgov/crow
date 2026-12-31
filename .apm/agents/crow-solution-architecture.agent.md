@@ -42,6 +42,10 @@ tools: [
   'codebase-memory-mcp/trace_path'
 ]
 handoffs:
+  - label: 'Plan delivery authoring'
+    agent: 'Crow Continuous Delivery Agent'
+    prompt: 'Use the solution architecture as read-only design evidence for release/deployment pipeline and GitOps authoring. Confirm current target-tier prerequisites and output approval independently; the document is not deployment approval or a signed-off implementation handoff. Do not activate pipelines, deploy or run migrations.'
+    send: false
   - label: 'Design data model'
     agent: 'Crow Data Architecture Agent'
     prompt: 'Design the data model for the confirmed data decisions in the solution architecture just produced.'

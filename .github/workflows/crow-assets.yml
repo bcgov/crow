@@ -55,6 +55,12 @@ jobs:
         run: |
           & .\.apm\skills\crow-agent-skill-authoring\scripts\Test-CrowAssets.ps1 -StrictContext
 
+      - name: Acquire pinned Helm fixture validator
+        shell: pwsh
+        run: |
+          $helm = & ./.apm/skills/crow-continuous-delivery/scripts/Install-CrowHelm.ps1 -Destination (Join-Path $env:RUNNER_TEMP 'crow-helm-fixture')
+          Split-Path -Parent $helm | Out-File -LiteralPath $env:GITHUB_PATH -Encoding utf8 -Append
+
       - name: Run discovered PowerShell test suites
         shell: pwsh
         run: |
@@ -69,6 +75,12 @@ jobs:
         shell: pwsh
         run: |
           node --test .\.apm\skills\crow-solution-architecture\scripts\technology-preferences.test.mjs
+
+      - name: Test GitOps promotion identity and input handling
+        shell: pwsh
+        run: |
+          node --test ./.apm/skills/crow-continuous-delivery/scripts/update-gitops-image.test.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'GitOps promotion tests failed.' }
 
   powershell_lint:
     name: PowerShell static analysis

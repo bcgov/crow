@@ -51,8 +51,9 @@ Use when the [CI router](../SKILL.md) selects Azure. Apply the
 5. For classic migration, document the original steps, task inputs,
    schedules, variables, artifacts, environments, approvals, and consumers.
    For a requested release migration, use
-   [Azure release migration](azure-release-migration.md) to author reviewed
-   YAML and identify separately managed controls; a classic release does not
+   [CD Azure release authoring](../../crow-continuous-delivery/modules/azure-release-pipelines.md)
+   through the explicit CD handoff, not CI-authored deployment YAML. Preserve
+   release stages while editing builds; a classic release does not
    export to equivalent YAML automatically. If retaining the release,
    preserve and verify its build source, artifact type, alias, paths, triggers,
    approvals and consumers. Keep the original for rollback until parity is

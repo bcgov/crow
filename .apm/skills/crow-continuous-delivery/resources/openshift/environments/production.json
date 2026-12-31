@@ -1,0 +1,14 @@
+{
+  "image": {
+    "repository": "REPLACE_WITH_REVIEWED_IMAGE_REPOSITORY",
+    "digest": "REPLACE_WITH_REVIEWED_SHA256_DIGEST"
+  },
+  "replicaCount": 3,
+  "route": { "enabled": true, "host": "synthetic-production.example.invalid" },
+  "existingSecret": "synthetic-production-secret-reference",
+  "imagePullSecrets": [{ "name": "synthetic-production-pull-reference" }],
+  "resources": {
+    "requests": { "cpu": "300m", "memory": "384Mi", "ephemeral-storage": "128Mi" },
+    "limits": { "cpu": "1000m", "memory": "768Mi", "ephemeral-storage": "256Mi" }
+  }
+}

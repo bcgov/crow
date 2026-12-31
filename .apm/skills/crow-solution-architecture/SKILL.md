@@ -9,6 +9,13 @@ Use this skill to design a new solution or materially reshape an existing one.
 Use `crow-architecture-review` instead when the goal is to document the
 architecture that source code currently implements.
 
+For release/deployment pipeline and GitOps authoring, offer
+[Continuous Delivery](../crow-continuous-delivery/SKILL.md). Architecture
+documents are read-only design evidence for that workflow, not execution
+approval or signed-off implementation handoffs. Preserve hosting decisions,
+but independently confirm current target-tier facts and restricted
+prerequisites: hosting-worksheet entries alone are not deployment approval.
+
 ## Context-efficient loading
 
 1. Load [`modules/engagement-workflow.md`](modules/engagement-workflow.md) and

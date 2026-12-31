@@ -1,7 +1,7 @@
 {
   "name": "bcgov-crow",
-  "version": "1.1.1",
-  "description": "CROW agents and skills for getting started and coordinated task prompting, project context and Copilot instructions, application CI and maintenance continuity design, legacy modernization, Raven setup, accessible B.C. government UX, architecture, analytics design, data architecture, REST/SOAP API modernization, framework and dependency updates, code and security review, remediation, documentation, reporting, Crow authoring, and releases.",
+  "version": "1.2.0",
+  "description": "CROW agents and skills for getting started and coordinated task prompting, project context and Copilot instructions, application CI, continuous delivery authoring and maintenance continuity design, legacy modernization, Raven setup, accessible B.C. government UX, architecture, analytics design, data architecture, REST/SOAP API modernization, framework and dependency updates, code and security review, remediation, documentation, reporting, Crow authoring, and releases.",
   "author": {
     "name": "bcgov"
   },
@@ -10,6 +10,7 @@
   "keywords": [
     "crow-getting-started",
     "crow-ci-pipelines",
+    "crow-continuous-delivery",
     "crow-high-availability",
     "crow-bcgov-ux",
     "crow-application-architecture",
@@ -44,6 +45,7 @@
   "skills": [
     ".apm/skills/crow-getting-started",
     ".apm/skills/crow-ci-pipelines",
+    ".apm/skills/crow-continuous-delivery",
     ".apm/skills/crow-high-availability",
     ".apm/skills/crow-bcgov-ux",
     ".apm/skills/crow-business-rules",

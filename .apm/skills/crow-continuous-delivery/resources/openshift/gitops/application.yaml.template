@@ -1,0 +1,20 @@
+# Inert authoring template. Keep outside the application chart and all watchers.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: "REPLACE_WITH_REVIEWED_APPLICATION_NAME"
+  namespace: "REPLACE_WITH_EXISTING_ARGO_NAMESPACE"
+spec:
+  project: "REPLACE_WITH_REVIEWED_ARGO_PROJECT"
+  source:
+    repoURL: "https://github.com/REPLACE_OWNER/REPLACE_REPOSITORY.git"
+    targetRevision: "REPLACE_WITH_REVIEWED_FULL40_SHA"
+    path: delivery/chart
+    helm:
+      releaseName: "REPLACE_WITH_STABLE_RELEASE_NAME"
+      ignoreMissingValueFiles: false
+      valueFiles:
+        - "../environments/REPLACE_WITH_ONE_ADOPTED_ENVIRONMENT.json"
+  destination:
+    server: "REPLACE_WITH_CONFIRMED_CLUSTER_SERVER"
+    namespace: "REPLACE_WITH_EXISTING_APPLICATION_NAMESPACE"

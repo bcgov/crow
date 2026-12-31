@@ -1,0 +1,196 @@
+# INERT AUTHORING STARTER: not an activated or target-verified Azure pipeline.
+# Final authoring fills verified steps and every REQUIRED_ placeholder.
+# No execution permission follows from this definition. Never run it to
+# validate deployment scripts. Verify the actual Services/Server/task versions.
+# Sources accessed: 2026-12-30; review_after: 2027-03-30 (earlier on changes).
+# See ../modules/azure-release-pipelines.md for the canonical contract.
+trigger: none
+pr: none
+schedules: []
+# Deliberately no pipeline resources or completion triggers.
+# UI overrides/branch-policy queueing must be assessed separately.
+# Author locked defaults AND their single-entry values together in reviewed
+# source, using fixed literals (no variable/expression indirection). Queue-time
+# inputs cannot select a different pool, environment or expected producer.
+# Executable blocks below are source-authored, not runtime stepList inputs.
+
+parameters:
+- name: releaseEvidenceConfirmed
+  type: boolean
+  default: false
+  # Authoring acknowledgement only, not a provider check or run approval.
+  # Requires reviewed successful producer/run/revision/artifact integrity,
+  # classification evidence, protected resources, identities and all steps.
+  # Resource owners must independently verify this and all untrusted per-release
+  # inputs against the expected successful producer/branch/revision and exact
+  # artifact integrity/schema classification BEFORE approving protected stages.
+  # A name, successful download or true boolean is not proof of those facts.
+- name: producerProject
+  type: string
+  default: REQUIRED_PRODUCER_PROJECT_ID
+  values: [REQUIRED_PRODUCER_PROJECT_ID]
+- name: producerPipeline
+  type: string
+  default: REQUIRED_BUILD_DEFINITION_ID
+  values: [REQUIRED_BUILD_DEFINITION_ID]
+- name: producerRun
+  type: string
+  default: REQUIRED_SUCCESSFUL_BUILD_RUN_ID
+- name: artifactName
+  type: string
+  default: REQUIRED_EXACT_BUILD_ARTIFACT_NAME
+- name: schemaChange
+  type: string
+  default: unknown
+  values: ['yes', 'no', unknown]
+- name: schemaEvidence
+  type: string
+  default: REQUIRED_REVIEWED_ARTIFACT_CLASSIFICATION_EVIDENCE
+- name: reviewPool
+  type: string
+  default: REQUIRED_UNPRIVILEGED_REVIEW_POOL
+  values: [REQUIRED_UNPRIVILEGED_REVIEW_POOL]
+- name: migrationPool
+  type: string
+  default: REQUIRED_MIGRATION_ONLY_POOL
+  values: [REQUIRED_MIGRATION_ONLY_POOL]
+- name: deploymentPool
+  type: string
+  default: REQUIRED_APPLICATION_DEPLOYMENT_ONLY_POOL
+  values: [REQUIRED_APPLICATION_DEPLOYMENT_ONLY_POOL]
+- name: migrationEnvironment
+  type: string
+  default: REQUIRED_PREEXISTING_PROTECTED_MIGRATION_ENVIRONMENT
+  values: [REQUIRED_PREEXISTING_PROTECTED_MIGRATION_ENVIRONMENT]
+- name: deploymentEnvironment
+  type: string
+  default: REQUIRED_PREEXISTING_PROTECTED_APPLICATION_ENVIRONMENT
+  values: [REQUIRED_PREEXISTING_PROTECTED_APPLICATION_ENVIRONMENT]
+
+stages:
+- stage: ReleaseEvidence
+  displayName: Require reviewed release inputs
+  dependsOn: []
+  pool:
+    name: ${{ parameters.reviewPool }}
+  jobs:
+  - job: CheckAuthoringInputs
+    steps:
+    - checkout: none
+    - ${{ if or(eq(parameters.reviewPool, ''), startsWith(parameters.reviewPool, 'REQUIRED_')) }}:
+      - script: |
+          echo ##vso[task.logissue type=error]Author the fixed unprivileged review pool before any release validation.
+          exit 1
+        displayName: BLOCKED - review pool placeholder
+    - ${{ if or(eq(parameters.releaseEvidenceConfirmed, false), eq(parameters.schemaChange, 'unknown'), eq(parameters.schemaEvidence, ''), startsWith(parameters.schemaEvidence, 'REQUIRED_')) }}:
+      - script: |
+          echo ##vso[task.logissue type=error]Release evidence is unconfirmed or schema classification is unknown/unsubstantiated. Stop authoring for missing evidence.
+          exit 1
+        displayName: BLOCKED - release or schema evidence missing
+    - ${{ if or(startsWith(parameters.producerProject, 'REQUIRED_'), startsWith(parameters.producerPipeline, 'REQUIRED_'), startsWith(parameters.producerRun, 'REQUIRED_'), startsWith(parameters.artifactName, 'REQUIRED_'), eq(parameters.producerProject, ''), eq(parameters.producerPipeline, ''), eq(parameters.producerRun, ''), eq(parameters.artifactName, '')) }}:
+      - script: |
+          echo ##vso[task.logissue type=error]Supply the reviewed exact producer project/definition/successful run and named artifact; no latest or rebuild.
+          exit 1
+        displayName: BLOCKED - artifact binding missing
+    - ${{ if or(startsWith(parameters.deploymentEnvironment, 'REQUIRED_'), startsWith(parameters.deploymentPool, 'REQUIRED_'), eq(parameters.deploymentEnvironment, ''), eq(parameters.deploymentPool, '')) }}:
+      - script: |
+          echo ##vso[task.logissue type=error]Supply the preexisting protected application environment and verified deployment pool.
+          exit 1
+        displayName: BLOCKED - application resource evidence missing
+    - ${{ if and(eq(parameters.schemaChange, 'yes'), or(startsWith(parameters.migrationEnvironment, 'REQUIRED_'), startsWith(parameters.migrationPool, 'REQUIRED_'), eq(parameters.migrationEnvironment, ''), eq(parameters.migrationPool, ''), eq(parameters.migrationEnvironment, parameters.deploymentEnvironment))) }}:
+      - script: |
+          echo ##vso[task.logissue type=error]Supply a distinct preexisting protected migration environment and verified migration pool/identity.
+          exit 1
+        displayName: BLOCKED - migration isolation missing
+    - script: echo Authoring declarations supplied. This is not target validation or execution authorization.
+      displayName: Authoring declarations only
+
+- stage: Migration
+  displayName: Separately protected reviewed migration
+  dependsOn: ReleaseEvidence
+  condition: and(succeeded(), eq(dependencies.ReleaseEvidence.result, 'Succeeded'), eq('${{ parameters.schemaChange }}', 'yes'))
+  jobs:
+  - deployment: ApplyReviewedMigration
+    pool:
+      name: ${{ parameters.migrationPool }}
+    environment: ${{ parameters.migrationEnvironment }}
+    # Environment/check configuration and identity permissions live outside
+    # YAML. The supplied steps must use a migration-only connection/identity;
+    # an environment name or a separate pool does not establish that boundary.
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - checkout: none
+          - download: none
+          # Explicit download: no implicit deployment-job artifact selection.
+          # Build Artifact profile: verify task support and actual producer.
+          - task: DownloadBuildArtifacts@0
+            inputs:
+              buildType: specific
+              project: ${{ parameters.producerProject }}
+              pipeline: ${{ parameters.producerPipeline }}
+              specificBuildWithTriggering: false
+              buildVersionToDownload: specific
+              buildId: ${{ parameters.producerRun }}
+              downloadType: single
+              artifactName: ${{ parameters.artifactName }}
+              downloadPath: '$(Pipeline.Workspace)/release/$(Build.BuildId)/$(System.JobAttempt)/migration'
+          # Steps verify artifact identity/layout, approval, baseline and
+          # coordination before mutation, then ledger/schema/data postconditions.
+          # No migration source generation, automatic retry or recovery.
+          # BEGIN authored migrationSteps
+          - script: |
+              echo ##vso[task.logissue type=error]Author reviewed migration steps here, including ledger/schema/data postcondition verification.
+              exit 1
+            displayName: BLOCKED - reviewed migrationSteps not authored
+          # END authored migrationSteps
+
+- stage: ApplicationDeployment
+  displayName: Deploy same reviewed artifact and verify health
+  dependsOn: [ReleaseEvidence, Migration]
+  # Deliberately not succeeded() alone: the evidenced no-schema route skips
+  # Migration. Failed, canceled or partially successful migrations never pass.
+  condition: and(not(canceled()), eq(dependencies.ReleaseEvidence.result, 'Succeeded'), or(and(eq('${{ parameters.schemaChange }}', 'yes'), eq(dependencies.Migration.result, 'Succeeded')), and(eq('${{ parameters.schemaChange }}', 'no'), eq(dependencies.Migration.result, 'Skipped'))))
+  jobs:
+  - deployment: DeployApplication
+    pool:
+      name: ${{ parameters.deploymentPool }}
+    environment: ${{ parameters.deploymentEnvironment }}
+    # Separately protected application resources and deployment-only identity.
+    # Do not expose the migration connection/credential to these steps.
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - checkout: none
+          - download: none
+          - task: DownloadBuildArtifacts@0
+            inputs:
+              buildType: specific
+              project: ${{ parameters.producerProject }}
+              pipeline: ${{ parameters.producerPipeline }}
+              specificBuildWithTriggering: false
+              buildVersionToDownload: specific
+              buildId: ${{ parameters.producerRun }}
+              downloadType: single
+              artifactName: ${{ parameters.artifactName }}
+              downloadPath: '$(Pipeline.Workspace)/release/$(Build.BuildId)/$(System.JobAttempt)/application'
+          # BEGIN authored deploymentSteps
+          - script: |
+              echo ##vso[task.logissue type=error]Author target-evidenced application deployment steps here with deployment-only identity.
+              exit 1
+            displayName: BLOCKED - reviewed deploymentSteps not authored
+          # END authored deploymentSteps
+          # BEGIN authored verificationSteps
+          - script: |
+              echo ##vso[task.logissue type=error]Author rollout and health verification steps here that fail on unmet postconditions.
+              exit 1
+            displayName: BLOCKED - reviewed verificationSteps not authored
+          # END authored verificationSteps
+          # All supplied steps must propagate failures: no continueOnError,
+          # success-shaped warnings, or conditions that bypass verification.
+          # Downstream promotion requires this stage's exact Succeeded result.
+          # Post-deployment owner gates need a subsequent protected stage or
+          # verified equivalent; this environment's checks run BEFORE the stage.
+          # No always-deploy, automatic downmigration, restore or rollback hook.

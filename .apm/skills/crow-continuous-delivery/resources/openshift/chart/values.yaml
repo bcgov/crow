@@ -1,0 +1,29 @@
+# Deliberately nondeployable. Review every setting for the actual application.
+targetTier: REPLACE_WITH_CONFIRMED_TARGET_TIER
+# Application/data owner chooses DataClass; never infer it from another workload.
+# Emerald requires DataClass: Low, Medium or High on every pod.
+podLabels: {}
+image:
+  repository: REPLACE_WITH_REVIEWED_IMAGE_REPOSITORY
+  digest: REPLACE_WITH_REVIEWED_SHA256_DIGEST
+replicaCount: 1
+containerPort: 8080
+servicePort: 8080
+imagePullSecrets: []
+existingSecret: ""
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+    ephemeral-storage: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+    ephemeral-storage: 128Mi
+probes:
+  startupPath: /health/startup
+  readinessPath: /health/ready
+  livenessPath: /health/live
+route:
+  enabled: false
+  host: REPLACE_WITH_CONFIRMED_ROUTE_HOST

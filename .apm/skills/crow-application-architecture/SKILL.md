@@ -24,6 +24,10 @@ Use this skill when designing a new application or making a structural change to
 12. Load [`modules/service-responsibilities.md`](modules/service-responsibilities.md) when software affects a person's outcome, information stores or derived copies are in scope, or a service spans multiple channels. Apply only the relevant sections.
 12a. Load [`modules/stateful-invariants.md`](modules/stateful-invariants.md) when designing state transitions, financial/inventory balances, tenant-scoped operations, concurrent mutations, retries, distributed effects, or privileged tool actions.
 13. For another technology, add a sibling module and route to it here. Do not expand the default context with unrelated stacks.
+14. For release/deployment pipeline and GitOps authoring, route to
+    [Continuous Delivery](../crow-continuous-delivery/SKILL.md). Keep hosting
+    choices and application boundaries here; keep continuity criteria with
+    [High Availability](../crow-high-availability/SKILL.md).
 
 If the application uses multiple technologies, load only the modules for components affected by the current decision.
 
