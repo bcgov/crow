@@ -295,11 +295,15 @@ if ($Phase -eq 'PostWrite') {
         }
 
         try {
+            $renderOptions = @{}
+            if (Test-Path -LiteralPath $jsonPath -PathType Leaf) {
+                $renderOptions.JsonOutputPath = $jsonPath
+            }
             & $rendererPath -RepoRoot $root -MarkdownPath $markdownPath `
-                -OutputPath $htmlPath -MermaidCliPath $MermaidCliPath -Check
+                -OutputPath $htmlPath -MermaidCliPath $MermaidCliPath @renderOptions -Check
         }
         catch {
-            Add-ValidationError "Unable to verify rendered solution architecture HTML: $($_.Exception.Message)"
+            Add-ValidationError "Unable to verify rendered solution architecture outputs: $($_.Exception.Message)"
         }
     }
 
@@ -318,8 +322,6 @@ if ($Phase -eq 'PostWrite') {
                     Add-ValidationError 'Optional solution architecture JSON is stale relative to the canonical Markdown.'
                 }
             }
-            & $rendererPath -RepoRoot $root -MarkdownPath $markdownPath `
-                -OutputPath $htmlPath -JsonOutputPath $jsonPath -MermaidCliPath $MermaidCliPath -Check
         }
         catch {
             Add-ValidationError "Optional solution architecture JSON is invalid: $($_.Exception.Message)"

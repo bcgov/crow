@@ -17,15 +17,16 @@ function Invoke-ValidatorTest {
         [string]$Root,
         [string]$Phase,
         [bool]$ShouldPass,
-        [string]$ExpectedMessage
+        [string]$ExpectedMessage,
+        [string]$CliPath = $MermaidCliPath
     )
 
     $previousPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
         $arguments = @('-NoProfile', '-File', $validatorPath, '-RepoRoot', $Root, '-Phase', $Phase)
-        if ($MermaidCliPath) {
-            $arguments += @('-MermaidCliPath', $MermaidCliPath)
+        if ($CliPath) {
+            $arguments += @('-MermaidCliPath', $CliPath)
         }
         $result = & $powerShellPath @arguments 2>&1
         $passed = $LASTEXITCODE -eq 0
@@ -36,7 +37,8 @@ function Invoke-ValidatorTest {
     if ($passed -ne $ShouldPass) {
         throw "$Name expected pass=$ShouldPass but pass=$passed.`n$($result -join [Environment]::NewLine)"
     }
-    if ($ExpectedMessage -and -not ($result -join [Environment]::NewLine).Contains($ExpectedMessage)) {
+    $normalizedOutput = [regex]::Replace(($result -join ' '), '\s+', ' ')
+    if ($ExpectedMessage -and -not $normalizedOutput.Contains($ExpectedMessage)) {
         throw "$Name did not report '$ExpectedMessage'.`n$($result -join [Environment]::NewLine)"
     }
     Write-Host "Passed: $Name"
@@ -177,6 +179,7 @@ try {
     $stubPath = Join-Path $fixtureRoot 'stub-mmdc.ps1'
     [System.IO.File]::WriteAllText($stubPath, @'
 param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
+[System.IO.File]::AppendAllText((Join-Path $PSScriptRoot 'mermaid-invocations.txt'), "render`n")
 $options = @{}
 for ($index = 0; $index -lt ($Arguments.Count - 1); $index++) {
     $options[$Arguments[$index]] = $Arguments[$index + 1]
@@ -266,6 +269,26 @@ exit 0
     [System.IO.File]::WriteAllText($htmlPath, $renderedHtml, $utf8)
 
     $jsonPath = Join-Path $docsPath 'solution-architecture-data.json'
+    $invocationLog = Join-Path $fixtureRoot 'mermaid-invocations.txt'
+    foreach ($includeJson in @($false, $true)) {
+        $renderOptions = @{ MermaidCliPath = $stubPath }
+        if ($includeJson) {
+            $renderOptions.JsonOutputPath = $jsonPath
+        }
+        & $rendererPath -RepoRoot $fixtureRoot -MarkdownPath $markdownPath `
+            -OutputPath $htmlPath @renderOptions
+        [System.IO.File]::WriteAllText($invocationLog, '')
+        Invoke-ValidatorTest "outputs accepted with optional JSON=$includeJson" `
+            $fixtureRoot 'PostWrite' $true -CliPath $stubPath
+        $invocationCount = [System.IO.File]::ReadAllLines($invocationLog).Length
+        if ($invocationCount -ne $svgMatches.Count) {
+            throw "Expected one Mermaid invocation per diagram, got $invocationCount for $($svgMatches.Count) diagrams."
+        }
+    }
+    Write-Host 'Passed: each diagram renders once with or without optional JSON'
+    Remove-Item -LiteralPath $jsonPath -Force
+    [System.IO.File]::WriteAllText($htmlPath, $renderedHtml, $utf8)
+
     [System.IO.File]::WriteAllText($jsonPath, '{"sentinel":true}', $utf8)
     foreach ($failureCase in @(
         @{ Source = '%% fail-cli'; Message = 'Mermaid rendering failed' },
@@ -330,11 +353,17 @@ exit 0
         -OutputPath $htmlPath `
         -JsonOutputPath $jsonPath
     Invoke-ValidatorTest 'derived JSON accepted' $fixtureRoot 'PostWrite' $true
+    $changedJson = [System.IO.File]::ReadAllText($jsonPath) | ConvertFrom-Json
+    $changedJson.title = 'Different architecture'
+    [System.IO.File]::WriteAllText($jsonPath, ($changedJson | ConvertTo-Json -Depth 5), $utf8)
+    Invoke-ValidatorTest 'changed derived JSON rejected' $fixtureRoot 'PostWrite' $false `
+        -ExpectedMessage 'Solution architecture JSON does not match the deterministic rendering.'
     [System.IO.File]::WriteAllText(
         $jsonPath,
         ('{"sourceSha256":"' + ('0' * 64) + '","sections":[]}'),
         $utf8)
-    Invoke-ValidatorTest 'unrelated JSON rejected' $fixtureRoot 'PostWrite' $false
+    Invoke-ValidatorTest 'unrelated JSON rejected' $fixtureRoot 'PostWrite' $false `
+        -ExpectedMessage 'Optional solution architecture JSON is stale relative to the canonical Markdown.'
 
     Remove-Item -LiteralPath $jsonPath -Force
     $sourceLessDocument = $validDocument -replace (
