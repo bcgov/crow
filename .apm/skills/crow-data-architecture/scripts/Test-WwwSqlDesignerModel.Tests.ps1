@@ -43,7 +43,7 @@ function Invoke-ModelTest {
     if ($ExpectedText -and -not $normalizedOutput.Contains($normalizedExpectedText)) {
         throw "$Name expected output containing '$ExpectedText'.`n$output"
     }
-    Write-Host "Passed: $Name"
+    Write-Information -InformationAction Continue "Passed: $Name"
 }
 
 function Edit-Example([string]$Find, [string]$Replace) {
@@ -141,6 +141,6 @@ finally {
     $ErrorActionPreference = $previousPreference
 }
 if ($exitCode -ne 2) { throw "missing file expected exit 2 but got $exitCode.`n$output" }
-Write-Host 'Passed: missing file exits 2'
-Write-Host 'All data architecture model validation tests passed.'
+Write-Information -InformationAction Continue 'Passed: missing file exits 2'
+Write-Information -InformationAction Continue 'All data architecture model validation tests passed.'
 exit 0

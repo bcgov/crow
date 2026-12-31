@@ -35,7 +35,7 @@ function ConvertFrom-FrontmatterScalar {
     return [pscustomobject]@{ Value = $plain; Quoted = $false }
 }
 
-function Get-AgentHandoffs {
+function Get-AgentHandoff {
     param([string]$Path)
 
     # Supports the block-list form documented in interaction-contracts.md and

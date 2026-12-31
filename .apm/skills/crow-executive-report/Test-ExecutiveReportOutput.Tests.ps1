@@ -11,7 +11,7 @@ $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) (
 $dataPath = Join-Path $tempRoot 'report-data.json'
 $outputPath = Join-Path $tempRoot 'executive-report.html'
 
-function Render-TestReport {
+function Invoke-TestReportRender {
     [System.IO.File]::WriteAllText(
         $dataPath,
         ($data | ConvertTo-Json -Depth 20),
@@ -25,7 +25,7 @@ try {
     if ($schema.required -notcontains 'stride') {
         throw 'Report data schema must require the STRIDE matrix.'
     }
-    $legacy = Render-TestReport
+    $legacy = Invoke-TestReportRender
     foreach ($component in @($data.stride.component)) {
         if (-not $legacy.Contains($component)) {
             throw "Rendered report is missing STRIDE component '$component'."
@@ -38,12 +38,12 @@ try {
 
     $savedStride = $data.stride
     $data.stride = $null
-    $rendered = Render-TestReport
+    $rendered = Invoke-TestReportRender
     if (-not $rendered.Contains('STRIDE ratings unavailable; regenerate this report')) {
         throw 'Missing STRIDE data was not made visible in the rendered report.'
     }
     $data.stride = @()
-    $rendered = Render-TestReport
+    $rendered = Invoke-TestReportRender
     if (-not $rendered.Contains('STRIDE ratings unavailable; regenerate this report')) {
         throw 'Empty STRIDE data was not made visible in the rendered report.'
     }
@@ -53,7 +53,7 @@ try {
     $savedSpoofingRating = $firstStrideRow.S
     $firstStrideRow.S = 'Moderate'
     $failed = $false
-    try { Render-TestReport | Out-Null }
+    try { Invoke-TestReportRender | Out-Null }
     catch { $failed = $true }
     if (-not $failed) { throw 'Unsupported STRIDE rating expected failure.' }
     $firstStrideRow.S = $savedSpoofingRating
@@ -61,7 +61,7 @@ try {
     $firstStrideRow.R = 'Unknown'
     $savedElevationRating = $firstStrideRow.E
     $firstStrideRow.E = 'N/A'
-    $rendered = Render-TestReport
+    $rendered = Invoke-TestReportRender
     if (-not $rendered.Contains('<td class="cell-unknown">Unknown</td>') -or
         -not $rendered.Contains('<td class="cell-na">N/A</td>')) {
         throw 'Unknown and N/A STRIDE ratings must use their neutral and informational classes.'
@@ -109,7 +109,7 @@ try {
             }
         )
     })
-    $rendered = Render-TestReport
+    $rendered = Invoke-TestReportRender
     foreach ($expected in @(
         'Systemic Security Risk &amp; Assurance',
         'CHAIN-ABCDEF12',
@@ -129,14 +129,14 @@ try {
     }
     $data.security_synthesis.component_priorities[0].priority_score = -1
     $failed = $false
-    try { Render-TestReport | Out-Null }
+    try { Invoke-TestReportRender | Out-Null }
     catch { $failed = $true }
     if (-not $failed) { throw 'Negative component score was accepted.' }
 
     $data.security_synthesis.component_priorities[0].priority_score = 11.7
     $data.security_synthesis.priority_model = 'CROW-V1'
     $failed = $false
-    try { Render-TestReport | Out-Null }
+    try { Invoke-TestReportRender | Out-Null }
     catch { $failed = $true }
     if (-not $failed) { throw 'Case-mismatched priority model was accepted.' }
     $data.security_synthesis.priority_model = 'crow-v1'
@@ -145,12 +145,12 @@ try {
     $data.coverage_assessed = $null
     $data.coverage_total = $null
     $data.coverage_gaps = 0
-    $rendered = Render-TestReport
+    $rendered = Invoke-TestReportRender
     if (-not $rendered.Contains('N/A') -or
         -not $rendered.Contains('coverage cannot be calculated')) {
         throw 'Unknown coverage was represented as measured coverage.'
     }
-    Write-Host 'Executive report STRIDE, legacy, synthesis, encoding, and validation tests passed.'
+    Write-Information -InformationAction Continue 'Executive report STRIDE, legacy, synthesis, encoding, and validation tests passed.'
 }
 finally {
     if (Test-Path -LiteralPath $tempRoot) {

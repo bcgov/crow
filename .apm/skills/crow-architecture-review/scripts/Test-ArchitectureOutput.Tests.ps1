@@ -30,7 +30,7 @@ function Invoke-ValidatorTest {
     if ($passed -ne $ShouldPass) {
         throw "$Name expected pass=$ShouldPass but pass=$passed. Output: $($commandOutput -join ' | ')"
     }
-    Write-Host "Passed: $Name"
+    Write-Information -InformationAction Continue "Passed: $Name"
 }
 
 function Write-TestFile {
@@ -47,6 +47,9 @@ function Write-TestFile {
 }
 
 function New-ValidArchitectureDocument {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Pure in-memory factory or text transformation; does not change external state.')]
+    param()
+
     $content = [System.IO.File]::ReadAllText((Resolve-Path $templatePath).Path)
     $content = $content.Replace('{{APPLICATION_ACRONYM}}', 'TEST')
     $content = $content.Replace('{{APPLICATION_NAME}}', 'Test Application')
@@ -85,6 +88,7 @@ function New-ValidArchitectureDocument {
 }
 
 function New-ValidSecurityHandoff {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Pure in-memory factory or text transformation; does not change external state.')]
     param(
         [string]$ArchitectureDocument,
         [string]$Classification,
@@ -229,6 +233,7 @@ function Get-ValidApiInventory {
 }
 
 function New-MonorepoFixture {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private test-fixture helper; unconditional setup or teardown is required for deterministic assertions and cleanup, not a user-facing operation.')]
     param([string]$Root)
 
     Write-TestFile (Join-Path $Root 'services\orders\package.json') '{}'
@@ -623,5 +628,5 @@ finally {
     }
 }
 
-Write-Host 'Architecture output validator tests passed.'
+Write-Information -InformationAction Continue 'Architecture output validator tests passed.'
 exit 0

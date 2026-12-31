@@ -318,6 +318,7 @@ function New-CrowMarkupToken {
       Creates one classified markup token for Get-CrowMarkupToken.
     #>
     [CmdletBinding()]
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Pure in-memory factory or text transformation; does not change external state.')]
     param(
         [Parameter(Mandatory)][ValidateSet(
             'text', 'element', 'comment', 'cdata', 'declaration', 'instruction', 'malformed')]
@@ -1070,10 +1071,11 @@ function Expand-CrowTemplate {
     )
 
     $pattern = '/\*\{\{(?<key>[A-Za-z0-9_]+)\}\}\*/|\{\{(?<key>[A-Za-z0-9_]+)\}\}'
+    $replacementValues = $Values
     $evaluator = {
         param($match)
         $key = $match.Groups['key'].Value
-        if ($Values.Contains($key)) { return [string]$Values[$key] }
+        if ($replacementValues.Contains($key)) { return [string]$replacementValues[$key] }
         return $match.Value
     }
     return [regex]::Replace($Template, $pattern, $evaluator)
@@ -1303,6 +1305,7 @@ function Set-CrowSvgAccessibleName {
       description identifiers.
     #>
     [CmdletBinding()]
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Pure in-memory factory or text transformation; does not change external state.')]
     param(
         [Parameter(Mandatory)][string]$Svg,
         [Parameter(Mandatory)][string]$LabelledBy

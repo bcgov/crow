@@ -18,6 +18,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$securityHandoffRequired = $RequireSecurityHandoff
 $errors = [System.Collections.Generic.List[string]]::new()
 $apiInventoryModulePath = Join-Path $PSScriptRoot 'CrowApiInventory.psm1'
 if (-not (Test-Path -LiteralPath $apiInventoryModulePath -PathType Leaf)) {
@@ -144,7 +145,7 @@ function Test-DocumentContent {
         $handoffPath = Join-Path (
             Split-Path -Parent $ArchitecturePath) 'architecture-security-facts.json'
         if (-not (Test-Path -LiteralPath $handoffPath -PathType Leaf)) {
-            if ($RequireSecurityHandoff) {
+            if ($securityHandoffRequired) {
                 Add-ValidationError "Required security architecture handoff is missing: $handoffPath"
             }
             return
@@ -715,7 +716,7 @@ foreach ($validationError in $errors) {
     Write-Error $validationError -ErrorAction Continue
 }
 
-Write-Host "Architecture output validation: $($errors.Count) error(s)."
+Write-Information -InformationAction Continue "Architecture output validation: $($errors.Count) error(s)."
 if ($errors.Count -gt 0) {
     exit 1
 }

@@ -33,6 +33,9 @@ dependencies:
 }
 
 function Reset-ContractFixture {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private test-fixture helper; unconditional setup or teardown is required for deterministic assertions and cleanup, not a user-facing operation.')]
+    param()
+
     if (Test-Path -LiteralPath $fixtureRoot) { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force }
     Write-ContractFixture 'apm.yml' $rootManifest
     foreach ($name in $wrapperNames) {
@@ -47,7 +50,7 @@ function Assert-ContractError {
     if (@($report.Errors | Where-Object { $_.Contains($Expected) }).Count -eq 0) {
         throw "$Scenario did not report '$Expected': $($report.Errors -join ' | ')"
     }
-    Write-Host "Passed: $Scenario"
+    Write-Information -InformationAction Continue "Passed: $Scenario"
 }
 
 try {
@@ -56,7 +59,7 @@ try {
     if ($report.Errors.Count -ne 0 -or $report.Manifests.Count -ne 2 -or $report.RootPackage.Includes.Count -ne 2) {
         throw "Valid wrapper contract failed: $($report.Errors -join ' | ')"
     }
-    Write-Host 'Passed: Exactly two version-aligned full-root wrappers are accepted'
+    Write-Information -InformationAction Continue 'Passed: Exactly two version-aligned full-root wrappers are accepted'
 
     $valid = Get-WrapperFixture 'starter-package'
     $cases = @(
@@ -94,7 +97,7 @@ try {
     Write-ContractFixture 'collections/starter-package/apm.yml' ("author:`n  name: bcgov`n  email: crow@example.invalid`n  url: https://example.invalid`nkeywords:`n  - crow-starter-package`n$valid")
     $report = Get-CrowCollectionCompatibilityReport -RepoRoot $fixtureRoot
     if ($report.Errors.Count -gt 0) { throw "Allowed metadata failed: $($report.Errors -join ' | ')" }
-    Write-Host 'Passed: Explicit allowed author fields and keyword entries'
+    Write-Information -InformationAction Continue 'Passed: Explicit allowed author fields and keyword entries'
     Reset-ContractFixture
     Remove-Item -LiteralPath (Join-Path $fixtureRoot 'collections/security-remediation') -Recurse -Force
     Assert-ContractError 'Exactly two' 'Missing legacy wrapper'
@@ -132,7 +135,7 @@ dependencies:
     Write-ContractFixture 'apm.yml' ($rootManifest.Replace('  - .apm/skills', '  - .apm/skills/../agents'))
     Assert-ContractError 'without traversal' 'Publication traversal injection'
 
-    Write-Host 'Collection compatibility contract tests passed.'
+    Write-Information -InformationAction Continue 'Collection compatibility contract tests passed.'
 }
 finally {
     if (Test-Path -LiteralPath $fixtureRoot) { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force }

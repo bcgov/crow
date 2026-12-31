@@ -16,7 +16,7 @@ $pipelinePathPattern = '^(?:\.github/workflows/[^/]+\.ya?ml|azure-pipelines[^/]*
 $previousErrorActionPreference = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 try {
-    $gitRoot = (& git -C $root rev-parse --show-toplevel 2>$null)
+    & git -C $root rev-parse --show-toplevel 2>$null | Out-Null
     $gitAvailable = $LASTEXITCODE -eq 0
 }
 finally {

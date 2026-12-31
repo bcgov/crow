@@ -179,7 +179,7 @@ try {
     [System.IO.File]::Move($stagingPath, $Destination)
     $stagingPath = $null
 
-    Write-Host "Extracted ${Revision}:${Path} to $Destination"
+    Write-Information -InformationAction Continue "Extracted ${Revision}:${Path} to $Destination"
     exit 0
 }
 catch {

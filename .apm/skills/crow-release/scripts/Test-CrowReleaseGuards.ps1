@@ -20,6 +20,7 @@ function Invoke-Git {
 }
 
 function New-TestRepository {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private test-fixture helper; unconditional setup or teardown is required for deterministic assertions and cleanup, not a user-facing operation.')]
     param([string]$Version)
 
     $repo = Join-Path $tempRoot ([guid]::NewGuid().ToString())
@@ -48,7 +49,7 @@ function Assert-ThrowsLike {
     }
     catch {
         if ($_.Exception.Message -match $Pattern) {
-            Write-Host "Passed: $Scenario"
+            Write-Information -InformationAction Continue "Passed: $Scenario"
             return
         }
         throw "$Scenario failed with unexpected error: $($_.Exception.Message)"

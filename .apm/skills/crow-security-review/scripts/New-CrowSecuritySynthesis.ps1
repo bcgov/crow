@@ -89,7 +89,7 @@ function Get-ExposureWeight {
     }
 }
 
-function Assert-EvidenceReferences {
+function Assert-EvidenceReference {
     param(
         [object[]]$References,
         [System.Collections.Generic.HashSet[string]]$EvidenceIds,
@@ -252,7 +252,7 @@ foreach ($row in $stride) {
     if (@($evidenceRefs | Select-Object -Unique).Count -ne $evidenceRefs.Count) {
         throw "STRIDE component '$componentName' contains duplicate evidence references."
     }
-    Assert-EvidenceReferences `
+    Assert-EvidenceReference `
         -References $evidenceRefs `
         -EvidenceIds $evidenceIds `
         -Context "STRIDE component '$componentName'"
@@ -493,7 +493,7 @@ foreach ($chain in $chains) {
             throw "Chain '$name' contains duplicate edge '$from' -> '$to' ($type)."
         }
         $outbound[$from].Add($to)
-        Assert-EvidenceReferences `
+        Assert-EvidenceReference `
             -References @(Get-RequiredValue $edge 'evidenceRefs' "Chain '$name' edge") `
             -EvidenceIds $evidenceIds `
             -Context "Chain '$name' edge '$from' -> '$to'"
@@ -532,7 +532,7 @@ foreach ($chain in $chains) {
         if ($status -notin @('Verified', 'Inferred', 'Unknown')) {
             throw "Chain '$name' contains unsupported precondition status '$status'."
         }
-        Assert-EvidenceReferences `
+        Assert-EvidenceReference `
             -References @(Get-OptionalValue $precondition 'evidenceRefs' @()) `
             -EvidenceIds $evidenceIds `
             -Context "Chain '$name' precondition '$statement'" `

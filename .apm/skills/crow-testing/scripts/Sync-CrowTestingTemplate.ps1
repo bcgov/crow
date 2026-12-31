@@ -66,7 +66,7 @@ function Assert-SafeField {
     }
 }
 
-function Convert-RelativeSeparators {
+function Convert-RelativeSeparator {
     param([Parameter(Mandatory)][string]$Path)
 
     $separator = [System.IO.Path]::DirectorySeparatorChar
@@ -81,7 +81,7 @@ function Get-ContainedPath {
     )
 
     Assert-SafeField -Value $RelativePath -Name $Description
-    $normalizedRelative = Convert-RelativeSeparators -Path $RelativePath
+    $normalizedRelative = Convert-RelativeSeparator -Path $RelativePath
     if ([System.IO.Path]::IsPathRooted($normalizedRelative)) {
         throw "$Description must be relative: $RelativePath"
     }
@@ -299,6 +299,7 @@ function Get-Registry {
 }
 
 function Set-BytesAtomic {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private transactional writer; independently skipping a write or rollback would corrupt template and registry consistency. The caller selects the explicit Action.')]
     param(
         [Parameter(Mandatory)][string]$Path,
         [Parameter(Mandatory)][byte[]]$Bytes
@@ -318,6 +319,7 @@ function Set-BytesAtomic {
 }
 
 function Set-TextAtomic {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private transactional writer; independently skipping a write or rollback would corrupt template and registry consistency. The caller selects the explicit Action.')]
     param(
         [Parameter(Mandatory)][string]$Path,
         [Parameter(Mandatory)][string]$Content
@@ -451,7 +453,7 @@ function Get-RequiredEntry {
     return $matchingEntries[0]
 }
 
-function Assert-UniqueInstalledPaths {
+function Assert-UniqueInstalledPath {
     param(
         [Parameter(Mandatory)]$Entries,
         [Parameter(Mandatory)][string]$RepoRoot
@@ -483,7 +485,7 @@ function Assert-UniqueInstalledPaths {
 $repoRoot = (Resolve-Path $TargetRepo).Path
 $planFullPath = Get-ContainedPath -Root $repoRoot -RelativePath $TestingPlanPath -Description 'Testing plan path'
 $registry = Get-Registry -PlanPath $planFullPath
-Assert-UniqueInstalledPaths -Entries $registry.Entries -RepoRoot $repoRoot
+Assert-UniqueInstalledPath -Entries $registry.Entries -RepoRoot $repoRoot
 
 if ($Action -in @('Install', 'Register')) {
     foreach ($required in @(
@@ -548,7 +550,7 @@ if ($Action -in @('Install', 'Register')) {
     }
     $registry.Entries.Add($entry)
     try {
-        Assert-UniqueInstalledPaths -Entries $registry.Entries -RepoRoot $repoRoot
+        Assert-UniqueInstalledPath -Entries $registry.Entries -RepoRoot $repoRoot
         Save-Registry -PlanPath $planFullPath -Registry $registry -Entries $registry.Entries
     }
     catch {

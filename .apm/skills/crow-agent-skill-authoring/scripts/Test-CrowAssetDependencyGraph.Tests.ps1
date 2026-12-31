@@ -625,7 +625,7 @@ dependencies:
         $report.Graph.Nodes['apm.yml'].Kind -ne 'FullPackage') {
         throw 'Compatibility wrappers must have explicit canonical root edges and a non-empty full-package bundle.'
     }
-    Write-Host 'Passed: Both wrappers resolve an explicit full-root node with complete publication closure'
+    Write-Information -InformationAction Continue 'Passed: Both wrappers resolve an explicit full-root node with complete publication closure'
 
     Write-FixtureFile -Path $starterManifestPath `
         -Content $wrapperManifest.Replace('https://github.com/bcgov/crow.git', 'https://github.com/example/other.git')

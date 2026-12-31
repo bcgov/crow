@@ -143,9 +143,9 @@ $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archivePath).Hash.ToLowerI
     [System.Text.Encoding]::ASCII)
 
 if (-not $Publish) {
-    Write-Host "Package ready: $archivePath"
-    Write-Host "Checksum: $checksumPath"
-    Write-Host "Dry run only. Obtain explicit user approval, then rerun with -Publish."
+    Write-Information -InformationAction Continue "Package ready: $archivePath"
+    Write-Information -InformationAction Continue "Checksum: $checksumPath"
+    Write-Information -InformationAction Continue "Dry run only. Obtain explicit user approval, then rerun with -Publish."
     return
 }
 

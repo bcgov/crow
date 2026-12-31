@@ -16,7 +16,7 @@ if ($testVersion -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
 $testTag = "v$testVersion"
 $testArchiveName = "bcgov-crow-$testVersion.zip"
 $notesValidatorPath = Join-Path $PSScriptRoot 'Test-CrowReleaseNotes.ps1'
-$fakeReleaseCreated = $false
+$releaseState = [pscustomobject]@{ Created = $false }
 
 function Invoke-Git {
     param(
@@ -42,7 +42,7 @@ function Assert-ThrowsLike {
     }
     catch {
         if ($_.Exception.Message -match $Pattern) {
-            Write-Host "Passed: $Scenario"
+            Write-Information -InformationAction Continue "Passed: $Scenario"
             return
         }
         throw "$Scenario failed with unexpected error: $($_.Exception.Message)"
@@ -51,7 +51,7 @@ function Assert-ThrowsLike {
     throw "$Scenario did not fail as expected."
 }
 
-function Assert-ReviewedReleaseNotes {
+function Assert-ReviewedReleaseNote {
     param(
         [string]$Root,
         [string]$ExpectedVersion
@@ -80,7 +80,7 @@ function Assert-ReviewedReleaseNotes {
         throw "Reviewed release notes must contain exactly one $shaReference token: $notesPath."
     }
 
-    Write-Host 'Passed: checked-in release notes use the exact archive and checksum contract'
+    Write-Information -InformationAction Continue 'Passed: checked-in release notes use the exact archive and checksum contract'
 }
 
 function global:apm {
@@ -137,7 +137,7 @@ function global:gh {
         return
     }
     if ($Arguments[0] -eq 'release' -and $Arguments[1] -eq 'view') {
-        if (-not $global:fakeReleaseCreated) {
+        if (-not $releaseState.Created) {
             $global:LASTEXITCODE = 1
             return
         }
@@ -159,7 +159,7 @@ function global:gh {
         return
     }
     if ($Arguments[0] -eq 'release' -and $Arguments[1] -eq 'create') {
-        $global:fakeReleaseCreated = $true
+        $releaseState.Created = $true
         $global:LASTEXITCODE = 0
         return
     }
@@ -168,7 +168,7 @@ function global:gh {
 }
 
 try {
-    Assert-ReviewedReleaseNotes -Root $sourceRoot -ExpectedVersion $testVersion
+    Assert-ReviewedReleaseNote -Root $sourceRoot -ExpectedVersion $testVersion
 
     $checkedInNotes = [System.IO.File]::ReadAllText(
         (Join-Path $sourceRoot ".github/release-notes/v$testVersion.md"))
@@ -195,7 +195,7 @@ try {
     Assert-ThrowsLike {
         & $notesValidatorPath -Version $testVersion -NotesContent $renderedNotes -ArchiveSha256 ('b' * 64)
     } 'exact archive and checksum' 'Candidate validation rejects a mismatched rendered checksum'
-    Write-Host 'Passed: checked-in release notes render under the candidate validation contract'
+    Write-Information -InformationAction Continue 'Passed: checked-in release notes render under the candidate validation contract'
 
     # Build an independent fixture so the CI checkout's shallow history is not pushed.
     New-Item -ItemType Directory -Path $tempRoot | Out-Null
@@ -307,7 +307,7 @@ Install the packaged archive with APM.
         $notes -match 'Compatibility and scope|Upgrade notes') {
         throw 'Reviewed release notes were not preserved.'
     }
-    Write-Host 'Passed: prepares a candidate with reviewed release notes'
+    Write-Information -InformationAction Continue 'Passed: prepares a candidate with reviewed release notes'
 
     Assert-ThrowsLike {
         & $testScript -Version $testVersion -CommitSha $commitSha -RepoRoot $tempRoot `
@@ -346,22 +346,22 @@ Install the packaged archive with APM.
     } 'does not point to the approved commit' 'Rejects a tag pointing to another commit'
     Invoke-Git $tempRoot @('tag', '-d', $testTag)
 
-    $global:fakeReleaseCreated = $true
+    $releaseState.Created = $true
     Assert-ThrowsLike {
         & $testScript -Version $testVersion -CommitSha $commitSha -RepoRoot $tempRoot `
             -OutputDirectory (Join-Path $tempRoot 'build/duplicate-final') `
             -CandidateDirectory $outputDirectory
     } 'already exists' 'Rejects an existing GitHub release'
-    $global:fakeReleaseCreated = $false
+    $releaseState.Created = $false
 
     & $testScript -Version $testVersion -CommitSha $commitSha -RepoRoot $tempRoot `
         -OutputDirectory (Join-Path $tempRoot 'build/final') `
         -CandidateDirectory $outputDirectory
     $tagCommit = (& git -C $tempRoot rev-parse "$testTag^{}").Trim()
-    if (-not $global:fakeReleaseCreated -or $tagCommit -ne $commitSha) {
+    if (-not $releaseState.Created -or $tagCommit -ne $commitSha) {
         throw 'Draft release verification did not create the expected annotated tag.'
     }
-    Write-Host 'Passed: creates and verifies an annotated draft release'
+    Write-Information -InformationAction Continue 'Passed: creates and verifies an annotated draft release'
 }
 finally {
     if (Test-Path -LiteralPath $tempRoot) {

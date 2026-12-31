@@ -25,8 +25,8 @@ foreach ($diagnostic in $diagnostics) {
     }
 }
 $errors = @($diagnostics | Where-Object { $_.Severity -eq 'Error' })
-$ciWarnings = @($ciDiagnostics | Where-Object { $_.Severity -eq 'Warning' })
-if ($errors.Count -gt 0 -or $ciWarnings.Count -gt 0) {
-    throw "PSScriptAnalyzer reported $($errors.Count) error(s) and $($ciWarnings.Count) CI tooling warning(s)."
+$warnings = @($diagnostics | Where-Object { $_.Severity -eq 'Warning' })
+if ($errors.Count -gt 0 -or $warnings.Count -gt 0) {
+    throw "PSScriptAnalyzer reported $($errors.Count) error(s) and $($warnings.Count) warning(s)."
 }
 Write-Information "PSScriptAnalyzer passed; $($diagnostics.Count) warning(s) reported." -InformationAction Continue

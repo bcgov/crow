@@ -50,7 +50,7 @@ than copying Crow into every project.
 For an exact, reproducible install of this release, use:
 
 ```powershell
-apm install bcgov/crow#v1.2.1 --global --target copilot
+apm install bcgov/crow#v1.2.2 --global --target copilot
 ```
 
 ### Updating an installation
@@ -62,7 +62,7 @@ apm update --global --target copilot
 ```
 
 For Crow installed from `#stable`, this picks up the latest published stable
-release. An exact version tag such as `#v1.2.1` remains pinned to that release;
+release. An exact version tag such as `#v1.2.2` remains pinned to that release;
 to follow future releases, install the full package from `#stable` above once.
 APM refreshes the resolved commit in the global lockfile; do not edit it
 manually.
@@ -376,7 +376,10 @@ apm install
 apm pack --archive --output build
 ```
 
-The resulting archive is `build/bcgov-crow-1.2.1.zip`. See
+The resulting archive is `build/bcgov-crow-1.2.2.zip`. See
 [crow-release](.apm/skills/crow-release/SKILL.md) for release gates and
 [crow-agent-skill-authoring](.apm/skills/crow-agent-skill-authoring/SKILL.md)
 for the asset authoring workflow.
+
+Contributor PowerShell checks and every justified analyzer exception are
+documented in [PowerShell analysis](.github/POWERSHELL.md).

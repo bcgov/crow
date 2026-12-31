@@ -61,7 +61,7 @@ function Write-Utf8NoBom {
         [System.Text.UTF8Encoding]::new($false))
 }
 
-function Assert-VersionReferences {
+function Assert-VersionReference {
     param(
         [string]$Root,
         [string]$ExpectedVersion
@@ -79,14 +79,14 @@ function Assert-VersionReferences {
     }
 
     $readme = [System.IO.File]::ReadAllText((Join-Path $Root 'README.md'))
-    $matches = [regex]::Matches(
+    $versionMatches = [regex]::Matches(
         $readme,
         'bcgov/crow#v([0-9]+\.[0-9]+\.[0-9]+)|bcgov-crow-([0-9]+\.[0-9]+\.[0-9]+)\.zip')
-    if ($matches.Count -eq 0) {
+    if ($versionMatches.Count -eq 0) {
         throw 'README.md contains no release installation or archive references.'
     }
 
-    foreach ($match in $matches) {
+    foreach ($match in $versionMatches) {
         $referencedVersion = $match.Groups[1].Value
         if ([string]::IsNullOrWhiteSpace($referencedVersion)) {
             $referencedVersion = $match.Groups[2].Value
@@ -184,7 +184,7 @@ $validatorPath = Join-Path $root '.apm/skills/crow-agent-skill-authoring/scripts
 $releaseGuardsPath = Join-Path $root '.apm/skills/crow-release/scripts/Test-CrowReleaseGuards.ps1'
 $releaseNotesValidatorPath = Join-Path $root '.apm/skills/crow-release/scripts/Test-CrowReleaseNotes.ps1'
 
-Assert-VersionReferences -Root $root -ExpectedVersion $Version
+Assert-VersionReference -Root $root -ExpectedVersion $Version
 
 $headCommit = Get-CheckedCommandOutput -Command 'git' -Arguments @('-C', $root, 'rev-parse', 'HEAD')
 if ($headCommit.ToLowerInvariant() -ne $CommitSha.ToLowerInvariant()) {
@@ -281,10 +281,10 @@ Write-Utf8NoBom -Path $metadataPath -Content (
     ($metadata | ConvertTo-Json -Depth 3) + "`n")
 
 if ($PrepareOnly) {
-    Write-Host "Release candidate prepared: $outputPath"
-    Write-Host "Version: $Version"
-    Write-Host "Commit: $CommitSha"
-    Write-Host "Archive SHA-256: $archiveHash"
+    Write-Information -InformationAction Continue "Release candidate prepared: $outputPath"
+    Write-Information -InformationAction Continue "Version: $Version"
+    Write-Information -InformationAction Continue "Commit: $CommitSha"
+    Write-Information -InformationAction Continue "Archive SHA-256: $archiveHash"
     return
 }
 
@@ -368,4 +368,4 @@ if (@(Compare-Object $expectedAssets $actualAssets).Count -gt 0) {
     throw "Draft release '$tag' does not contain exactly the expected assets."
 }
 
-Write-Host "Draft release created and verified: $tag"
+Write-Information -InformationAction Continue "Draft release created and verified: $tag"

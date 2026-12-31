@@ -61,6 +61,11 @@ jobs:
           $helm = & ./.apm/skills/crow-continuous-delivery/scripts/Install-CrowHelm.ps1 -Destination (Join-Path $env:RUNNER_TEMP 'crow-helm-fixture')
           Split-Path -Parent $helm | Out-File -LiteralPath $env:GITHUB_PATH -Encoding utf8 -Append
 
+      - name: Install pinned analyzer for lint gate regression tests
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
+
       - name: Run discovered PowerShell test suites
         shell: pwsh
         run: |

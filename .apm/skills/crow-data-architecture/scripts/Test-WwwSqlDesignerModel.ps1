@@ -528,9 +528,9 @@ foreach ($table in $tables) {
 
 foreach ($warning in $script:warnings) { [Console]::Error.WriteLine("WARNING: $warning") }
 if ($script:errors.Count -gt 0) {
-    foreach ($message in $script:errors) { Write-Host "ERROR: $message" }
-    Write-Host "Model validation failed: $($script:errors.Count) error(s), $($script:warnings.Count) warning(s)."
+    foreach ($message in $script:errors) { Write-Information -InformationAction Continue "ERROR: $message" }
+    Write-Information -InformationAction Continue "Model validation failed: $($script:errors.Count) error(s), $($script:warnings.Count) warning(s)."
     exit 1
 }
-Write-Host "Model validation passed: $($tables.Count) table(s), $($script:warnings.Count) warning(s)."
+Write-Information -InformationAction Continue "Model validation passed: $($tables.Count) table(s), $($script:warnings.Count) warning(s)."
 exit 0

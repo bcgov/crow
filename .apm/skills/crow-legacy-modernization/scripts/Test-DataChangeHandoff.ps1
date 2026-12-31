@@ -132,6 +132,10 @@ function Get-WorkingTreeDrift {
 }
 
 function New-IdTable {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseLiteralInitializerForHashtable', '', Justification = 'Contract identifiers are case-sensitive; a literal hashtable uses a case-insensitive comparer.')]
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Pure in-memory factory or text transformation; does not change external state.')]
+    param()
+
     return [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
 }
 
@@ -212,7 +216,7 @@ function Test-RelativePath {
     }
 }
 
-function Test-EvidenceRefs {
+function Test-EvidenceReference {
     param($Object, [string]$Label, [hashtable]$EvidenceIds, [bool]$Required)
     foreach ($ref in (Get-Array $Object 'evidenceRefs' "$Label.evidenceRefs" -NonEmpty:$Required)) {
         if (-not (Test-Text $ref) -or -not $EvidenceIds.ContainsKey($ref)) {
@@ -238,15 +242,15 @@ function Test-Assessment {
     elseif ($SignedOff -and $confidence -eq 'Unknown') {
         Add-HandoffError "$Name.confidence cannot be Unknown in a signed-off handoff."
     }
-    Test-EvidenceRefs $section $Name $EvidenceIds ($confidence -eq 'Verified')
+    Test-EvidenceReference $section $Name $EvidenceIds ($confidence -eq 'Verified')
 }
 
 if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
-    Write-Host "ERROR: Handoff file not found: $Path"
+    Write-Information -InformationAction Continue "ERROR: Handoff file not found: $Path"
     exit 2
 }
 if (-not (Test-Path -LiteralPath $RepoRoot -PathType Container)) {
-    Write-Host "ERROR: Repository root not found: $RepoRoot"
+    Write-Information -InformationAction Continue "ERROR: Repository root not found: $RepoRoot"
     exit 2
 }
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
@@ -257,12 +261,12 @@ try {
     $handoff = $json | ConvertFrom-Json
 }
 catch {
-    Write-Host "ERROR: Invalid JSON in ${Path}: $($_.Exception.Message)"
+    Write-Information -InformationAction Continue "ERROR: Invalid JSON in ${Path}: $($_.Exception.Message)"
     exit 1
 }
 # ConvertFrom-Json unwraps a single-element root array, so check the raw root.
 if (-not $json.TrimStart([char]0xFEFF, ' ', "`t", "`r", "`n").StartsWith('{') -or $handoff -isnot [pscustomobject]) {
-    Write-Host 'ERROR: The handoff must be a JSON object.'
+    Write-Information -InformationAction Continue 'ERROR: The handoff must be a JSON object.'
     exit 1
 }
 
@@ -365,7 +369,7 @@ foreach ($item in (Get-Array $handoff 'affectedObjects' 'affectedObjects' -NonEm
     if ($confidenceValues -cnotcontains $confidence) {
         Add-HandoffError "affected object $id confidence must be Verified, Inferred, or Unknown."
     }
-    Test-EvidenceRefs $item "affected object $id" $evidenceIds ($confidence -eq 'Verified')
+    Test-EvidenceReference $item "affected object $id" $evidenceIds ($confidence -eq 'Verified')
 }
 
 $ownership = Get-Prop $handoff 'ownership'
@@ -502,11 +506,11 @@ if ($sourceRevisionValid -and (Test-Text $CurrentRevision)) {
     }
     if ($null -eq $drift) {
         if (-not $revisionsMatch) {
-            Write-Host "Revision check: '$current' descends from sourceRevision '$sourceRevision' with no referenced file changes."
+            Write-Information -InformationAction Continue "Revision check: '$current' descends from sourceRevision '$sourceRevision' with no referenced file changes."
         }
     }
     elseif ($AcceptRevisionMismatch) {
-        Write-Host "WARNING: $message Accepted by the user."
+        Write-Information -InformationAction Continue "WARNING: $message Accepted by the user."
     }
     else {
         Add-HandoffError $message
@@ -515,11 +519,11 @@ if ($sourceRevisionValid -and (Test-Text $CurrentRevision)) {
 
 if ($errors.Count -gt 0) {
     foreach ($message in $errors) {
-        Write-Host "ERROR: $message"
+        Write-Information -InformationAction Continue "ERROR: $message"
     }
-    Write-Host "Data-change handoff validation failed: $($errors.Count) error(s)."
+    Write-Information -InformationAction Continue "Data-change handoff validation failed: $($errors.Count) error(s)."
     exit 1
 }
 
-Write-Host "Data-change handoff validation passed: status $status, $($objectIds.Count) affected object(s)."
+Write-Information -InformationAction Continue "Data-change handoff validation passed: status $status, $($objectIds.Count) affected object(s)."
 exit 0

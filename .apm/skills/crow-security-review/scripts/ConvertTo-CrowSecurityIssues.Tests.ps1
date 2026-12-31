@@ -13,7 +13,7 @@ function Write-TestInput {
     [System.IO.File]::WriteAllText($inputPath, ($Value | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
 }
 
-function Assert-ConversionFails {
+function Assert-ConversionFailure {
     param(
         [object]$Value,
         [string]$ExpectedMessage
@@ -33,7 +33,7 @@ function Assert-ConversionFails {
 
 try {
     [System.IO.Directory]::CreateDirectory($tempRoot) | Out-Null
-    $input = [ordered]@{
+    $testData = [ordered]@{
         crowVersion = '0.8.1'
         repository = [ordered]@{
             provider = 'github'
@@ -67,7 +67,7 @@ try {
             }
         )
     }
-    Write-TestInput -Value $input
+    Write-TestInput -Value $testData
 
     & $scriptPath -InputPath $inputPath -OutputDirectory $outputPath | Out-Null
 
@@ -98,9 +98,9 @@ try {
     }
 
     $firstFingerprint = $tickets[0].crowFinding
-    $input.services[0].findings[0].startLine = 142
-    $input.services[0].findings[0].endLine = 144
-    Write-TestInput -Value $input
+    $testData.services[0].findings[0].startLine = 142
+    $testData.services[0].findings[0].endLine = 144
+    Write-TestInput -Value $testData
     & $scriptPath -InputPath $inputPath -OutputDirectory $outputPath | Out-Null
     $movedTickets = @([System.IO.File]::ReadAllText((Join-Path $outputPath 'crow-security-tickets.json')) | ConvertFrom-Json)
     if ($movedTickets[0].crowFinding -cne $firstFingerprint) {
@@ -108,12 +108,12 @@ try {
     }
 
     foreach ($invalidPath in @('\etc\passwd', 'C:\repo\file.cs', 'https://example.invalid/file.cs')) {
-        $input.services[0].findings[0].file = $invalidPath
-        Assert-ConversionFails -Value $input -ExpectedMessage 'must use a repository-relative file path'
+        $testData.services[0].findings[0].file = $invalidPath
+        Assert-ConversionFailure -Value $testData -ExpectedMessage 'must use a repository-relative file path'
     }
 
-    $input.services[0].findings = @()
-    Write-TestInput -Value $input
+    $testData.services[0].findings = @()
+    Write-TestInput -Value $testData
     & $scriptPath -InputPath $inputPath -OutputDirectory $outputPath | Out-Null
     $emptyTicketJson = [System.IO.File]::ReadAllText((Join-Path $outputPath 'crow-security-tickets.json')).Trim()
     if (($emptyTicketJson -replace '\s', '') -ne '[]') {

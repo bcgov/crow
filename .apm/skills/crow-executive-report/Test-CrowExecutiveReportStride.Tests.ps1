@@ -136,7 +136,7 @@ function Invoke-StrideValidator {
     }
 }
 
-function Assert-ValidationFails {
+function Assert-ValidationFailure {
     param(
         [string]$Description,
         [switch]$WithSynthesis,
@@ -207,11 +207,11 @@ try {
     }
     $incompleteEvidence.evidence = @([ordered]@{ id = 'EV-001' })
     Write-Fixture -ReviewText $structuredReview -SynthesisData $incompleteEvidence -WriteSynthesis
-    Assert-ValidationFails 'v1.1 evidence record lacks source details' -WithSynthesis
+    Assert-ValidationFailure 'v1.1 evidence record lacks source details' -WithSynthesis
 
     $mismatchedData = [ordered]@{ stride = @([ordered]@{ component = 'API boundary'; S = 'Low'; T = 'Medium'; R = 'Unknown'; I = 'Low'; D = 'Medium'; E = 'N/A' }) }
     Write-Fixture -Data $mismatchedData -ReviewText $structuredReview -WriteSynthesis
-    Assert-ValidationFails 'report ratings differ from the validated source' -WithSynthesis
+    Assert-ValidationFailure 'report ratings differ from the validated source' -WithSynthesis
 
     $mismatchedRevision = [ordered]@{}
     foreach ($property in $synthesis.GetEnumerator()) {
@@ -219,19 +219,19 @@ try {
     }
     $mismatchedRevision.sourceRevision = 'fedcba9876543210'
     Write-Fixture -ReviewText $structuredReview -SynthesisData $mismatchedRevision -WriteSynthesis
-    Assert-ValidationFails 'synthesis source revision differs from the security review' -WithSynthesis
+    Assert-ValidationFailure 'synthesis source revision differs from the security review' -WithSynthesis
 
     $wrongHeaderReview = $structuredReview.Replace(
         'Component | Spoofing | Tampering | Repudiation',
         'Component | Tampering | Spoofing | Repudiation')
     Write-Fixture -ReviewText $wrongHeaderReview -WriteSynthesis
-    Assert-ValidationFails 'security review STRIDE header is not canonical' -WithSynthesis
+    Assert-ValidationFailure 'security review STRIDE header is not canonical' -WithSynthesis
 
     $wrongRatingReview = $structuredReview.Replace(
         '| API boundary | High | Medium | Unknown | Low | Medium | N/A |',
         '| API boundary | Low | Medium | Unknown | Low | Medium | N/A |')
     Write-Fixture -ReviewText $wrongRatingReview -WriteSynthesis
-    Assert-ValidationFails 'security review ratings differ from synthesis' -WithSynthesis
+    Assert-ValidationFailure 'security review ratings differ from synthesis' -WithSynthesis
 
     $unresolvedSynthesis = [ordered]@{}
     foreach ($property in $synthesis.GetEnumerator()) {
@@ -249,7 +249,7 @@ try {
         rationale = 'Risk rationale'
     })
     Write-Fixture -ReviewText $structuredReview -SynthesisData $unresolvedSynthesis -WriteSynthesis
-    Assert-ValidationFails 'synthesis evidence reference does not resolve' -WithSynthesis
+    Assert-ValidationFailure 'synthesis evidence reference does not resolve' -WithSynthesis
 
     $numericReference = [ordered]@{}
     foreach ($property in $synthesis.GetEnumerator()) {
@@ -267,7 +267,7 @@ try {
         rationale = 'Risk rationale'
     })
     Write-Fixture -ReviewText $structuredReview -SynthesisData $numericReference -WriteSynthesis
-    Assert-ValidationFails 'synthesis evidence reference is not a string ID' -WithSynthesis
+    Assert-ValidationFailure 'synthesis evidence reference is not a string ID' -WithSynthesis
 
     $duplicateReference = [ordered]@{}
     foreach ($property in $synthesis.GetEnumerator()) {
@@ -285,7 +285,7 @@ try {
         rationale = 'Risk rationale'
     })
     Write-Fixture -ReviewText $structuredReview -SynthesisData $duplicateReference -WriteSynthesis
-    Assert-ValidationFails 'synthesis evidence references are duplicated' -WithSynthesis
+    Assert-ValidationFailure 'synthesis evidence references are duplicated' -WithSynthesis
 
     $unsafeReference = [ordered]@{}
     foreach ($property in $synthesis.GetEnumerator()) {
@@ -303,7 +303,7 @@ try {
         rationale = 'Risk rationale'
     })
     Write-Fixture -ReviewText $structuredReview -SynthesisData $unsafeReference -WriteSynthesis
-    Assert-ValidationFails 'synthesis evidence ID is unsafe for a Markdown table' -WithSynthesis
+    Assert-ValidationFailure 'synthesis evidence ID is unsafe for a Markdown table' -WithSynthesis
 
     $noMatrixSynthesis = [ordered]@{}
     foreach ($property in $synthesis.GetEnumerator()) {
@@ -312,7 +312,7 @@ try {
         }
     }
     Write-Fixture -ReviewText $structuredReview -SynthesisData $noMatrixSynthesis -WriteSynthesis
-    Assert-ValidationFails 'schemaVersion 1.1 omits its structured matrix' -WithSynthesis
+    Assert-ValidationFailure 'schemaVersion 1.1 omits its structured matrix' -WithSynthesis
 
     $legacyReview = Get-ReviewText -Table $legacyTable -WithSynthesis
     $legacySynthesis = [ordered]@{}
@@ -326,7 +326,7 @@ try {
     Invoke-StrideValidator -WithSynthesis
 
     Write-Fixture -ReviewText $structuredReview -SynthesisData $legacySynthesis -WriteSynthesis
-    Assert-ValidationFails 'schemaVersion 1.0 cannot use the nine-column table' -WithSynthesis
+    Assert-ValidationFailure 'schemaVersion 1.0 cannot use the nine-column table' -WithSynthesis
 
     $legacyWithStride = [ordered]@{}
     foreach ($property in $legacySynthesis.GetEnumerator()) {
@@ -334,7 +334,7 @@ try {
     }
     $legacyWithStride.stride = @($synthesis.stride)
     Write-Fixture -ReviewText $legacyReview -SynthesisData $legacyWithStride -WriteSynthesis
-    Assert-ValidationFails 'schemaVersion 1.0 cannot contain structured STRIDE data' -WithSynthesis
+    Assert-ValidationFailure 'schemaVersion 1.0 cannot contain structured STRIDE data' -WithSynthesis
 
     $legacyReviewWithoutSynthesis = Get-ReviewText -Table $legacyTable
     Write-Fixture -ReviewText $legacyReviewWithoutSynthesis
@@ -350,7 +350,7 @@ try {
     $newSchemaWithLegacyTable.schemaVersion = '1.1'
     $newSchemaWithLegacyTable.stride = @($synthesis.stride)
     Write-Fixture -Data $legacyData -ReviewText $legacyReviewForNewSchema -SynthesisData $newSchemaWithLegacyTable -WriteSynthesis
-    Assert-ValidationFails 'schemaVersion 1.1 cannot use the abbreviated legacy table' -WithSynthesis
+    Assert-ValidationFailure 'schemaVersion 1.1 cannot use the abbreviated legacy table' -WithSynthesis
 
     $monorepoDirectory = Join-Path $docsPath 'sample'
     $otherServiceDirectory = Join-Path $docsPath 'other-service'
@@ -389,7 +389,7 @@ try {
         -ReviewPath $mismatchedLocationReviewPath `
         -SynthPath $mismatchedLocationSynthesisPath `
         -WriteSynthesis
-    Assert-ValidationFails `
+    Assert-ValidationFailure `
         'monorepo review path differs from its declared service name' `
         -WithSynthesis `
         -DataPath $mismatchedLocationDataPath `
@@ -405,7 +405,7 @@ try {
         -ReviewPath $monorepoReviewPath `
         -SynthPath $monorepoSynthesisPath `
         -WriteSynthesis
-    Assert-ValidationFails `
+    Assert-ValidationFailure `
         'monorepo service path cannot traverse outside the repository' `
         -WithSynthesis `
         -DataPath $monorepoDataPath `
@@ -418,7 +418,7 @@ try {
         -ReviewPath $monorepoReviewPath `
         -SynthPath $monorepoSynthesisPath `
         -WriteSynthesis
-    Assert-ValidationFails `
+    Assert-ValidationFailure `
         'monorepo report data must be adjacent to its scoped review' `
         -WithSynthesis `
         -DataPath $reportDataPath `
@@ -427,9 +427,9 @@ try {
 
     $emptyData = [ordered]@{ stride = @() }
     Write-Fixture -Data $emptyData -ReviewText $structuredReview -WriteSynthesis
-    Assert-ValidationFails 'report data contains no STRIDE rows' -WithSynthesis
+    Assert-ValidationFailure 'report data contains no STRIDE rows' -WithSynthesis
 
-    Write-Host 'Executive report source-to-STRIDE validation tests passed.'
+    Write-Information -InformationAction Continue 'Executive report source-to-STRIDE validation tests passed.'
 }
 finally {
     if (Test-Path -LiteralPath $tempRoot) {

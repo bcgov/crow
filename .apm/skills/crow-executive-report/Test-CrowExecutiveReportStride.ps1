@@ -54,7 +54,7 @@ function Get-FrontmatterValue {
     return $match.Groups[1].Value.Trim().Trim('"', "'")
 }
 
-function Get-StrideMarkdownRows {
+function Get-StrideMarkdownRow {
     param(
         [string]$Report,
         [System.Collections.Generic.HashSet[string]]$EvidenceIds,
@@ -179,7 +179,7 @@ function Get-StrideMarkdownRows {
     return ,@($normalizedRows)
 }
 
-function Assert-SameRatingRows {
+function Assert-SameRatingRow {
     param(
         [object[]]$Actual,
         [object[]]$Expected,
@@ -198,7 +198,7 @@ function Assert-SameRatingRows {
     }
 }
 
-function Test-FullPathEquals {
+function Test-FullPathEqual {
     param(
         [string]$Left,
         [string]$Right
@@ -288,7 +288,7 @@ else {
     $expectedSynthesisArtifact = "docs/$serviceName/security-review-synthesis.json"
 }
 $expectedReportDataPath = Join-Path $reviewDirectory 'report-data.json'
-if (-not (Test-FullPathEquals $ReportDataPath $expectedReportDataPath)) {
+if (-not (Test-FullPathEqual $ReportDataPath $expectedReportDataPath)) {
     throw "Report data must be adjacent to the scoped security review at '$expectedReportDataPath'."
 }
 $declaredSynthesis = [regex]::Match(
@@ -313,7 +313,7 @@ if (-not [string]::IsNullOrWhiteSpace($SynthesisPath)) {
     }
     $expectedSynthesisPath = [System.IO.Path]::GetFullPath(
         (Join-Path $reviewDirectory 'security-review-synthesis.json'))
-    if (-not (Test-FullPathEquals $SynthesisPath $expectedSynthesisPath)) {
+    if (-not (Test-FullPathEqual $SynthesisPath $expectedSynthesisPath)) {
         throw 'Security synthesis must be adjacent to its security review.'
     }
     $synthesis = Get-Content -LiteralPath $SynthesisPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -392,7 +392,7 @@ elseif ($reviewHasSynthesis) {
 }
 
 $requireLegacyHeader = $null -eq $synthesis -or $synthesisVersion -ceq '1.0'
-$markdownRows = @(Get-StrideMarkdownRows `
+$markdownRows = @(Get-StrideMarkdownRow `
     $securityReview `
     $evidenceIds `
     -RequireLegacyHeader:$requireLegacyHeader)
@@ -491,5 +491,5 @@ foreach ($row in $reportRows) {
         }
     }
 }
-Assert-SameRatingRows $reportRows $expectedRows 'Report data'
-Write-Host 'Crow executive report STRIDE validation: passed.'
+Assert-SameRatingRow $reportRows $expectedRows 'Report data'
+Write-Information -InformationAction Continue 'Crow executive report STRIDE validation: passed.'
