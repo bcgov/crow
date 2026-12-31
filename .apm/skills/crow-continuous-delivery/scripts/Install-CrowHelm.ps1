@@ -55,7 +55,7 @@ try {
         Expand-Archive -LiteralPath $archive -DestinationPath $directory
     }
     else {
-        $tar = Get-Command tar -CommandType Application -ErrorAction Stop
+        $tar = Get-Command tar -CommandType Application -ErrorAction Stop | Select-Object -First 1
         & $tar.Source -xzf $archive -C $directory
         if ($LASTEXITCODE -ne 0) { throw 'Helm archive extraction failed.' }
     }

@@ -123,14 +123,17 @@ public documentation is not evidence that a target supports a control.
    groups, gates, locks, manual interventions or other gaps instead of
    silently omitting them. For a new deployment pipeline, obtain the same
    target, artifact, control and rollback requirements from the owner.
-5. Validate syntax locally and, only with explicit authorization, validate
-   against the target provider and exercise a nonproduction deployment.
-   Compare the same artifact/revision, stage ordering, conditions, approvals
-   including rejection and timeout, permissions, secret references, failures
-   and rollback. Record untested provider controls and unsupported behavior
-   as open items; never claim parity or authorize production cutover from YAML
-   inspection or reviewer agreement alone. Production runs and provider
-   changes require separate explicit authorization for the named target.
+5. CD performs local static syntax/contract checks only. Assign target-provider
+   validation and any nonproduction deployment to a separately authorized
+   operator; CD does not perform them, even when execution approval is supplied.
+   Ask the operator for execution evidence comparing the same artifact/revision,
+   stage ordering, conditions, approvals including rejection and timeout,
+   permissions, secret references, failures and rollback. CD reviews that
+   supplied evidence and records untested provider controls and unsupported
+   behavior as open items; never claim parity or authorize production cutover
+   from YAML inspection or reviewer agreement alone. Production runs and
+   provider changes likewise remain separately authorized operator actions
+   for the named target.
 
 See Microsoft Learn: [deployment jobs](https://learn.microsoft.com/azure/devops/pipelines/process/deployment-jobs),
 [approvals and checks](https://learn.microsoft.com/azure/devops/pipelines/process/approvals),
