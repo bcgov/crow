@@ -20,6 +20,7 @@
 
 ```mermaid
 flowchart LR
+    accDescr: A user or system accesses the solution, which uses identity, owned data, and an external dependency.
     User[User or system] --> Solution[Solution boundary]
     Solution --> Identity[Identity service]
     Solution --> Data[(Owned data)]

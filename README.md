@@ -50,7 +50,7 @@ than copying Crow into every project.
 For an exact, reproducible install of this release, use:
 
 ```powershell
-apm install bcgov/crow#v1.2.0 --global --target copilot
+apm install bcgov/crow#v1.2.1 --global --target copilot
 ```
 
 ### Updating an installation
@@ -62,7 +62,7 @@ apm update --global --target copilot
 ```
 
 For Crow installed from `#stable`, this picks up the latest published stable
-release. An exact version tag such as `#v1.2.0` remains pinned to that release;
+release. An exact version tag such as `#v1.2.1` remains pinned to that release;
 to follow future releases, install the full package from `#stable` above once.
 APM refreshes the resolved commit in the global lockfile; do not edit it
 manually.
@@ -175,14 +175,20 @@ installs updates automatically. **The hook does not track SonarScanner
 releases.** Run the Raven Setup Agent directly to check scanner versions when
 Sonar MCP is configured or selected during setup.
 
-### 5. Optional reporting prerequisite
+### 5. Reporting and architecture diagram prerequisite
 
-The [Crow Business Rule Documentation Agent](.apm/agents/crow-business-rule-documentation.agent.md)
-requires a preinstalled Mermaid CLI (`mmdc`) only when diagrams are needed:
+The [Crow Solution Architecture Agent](.apm/agents/crow-solution-architecture.agent.md)
+requires a preinstalled Mermaid CLI (`mmdc`) to render and validate its HTML
+diagrams. The [Crow Business Rule Documentation Agent](.apm/agents/crow-business-rule-documentation.agent.md)
+also requires it when diagrams are needed:
 
 ```powershell
 npm install -g @mermaid-js/mermaid-cli
 ```
+
+Renderers never download packages. If `mmdc` is not on `PATH`, pass
+`-MermaidCliPath <path to mmdc>` to the renderer and, for solution architecture,
+the output validator.
 
 ### 6. Verify the installation
 
@@ -370,7 +376,7 @@ apm install
 apm pack --archive --output build
 ```
 
-The resulting archive is `build/bcgov-crow-1.2.0.zip`. See
+The resulting archive is `build/bcgov-crow-1.2.1.zip`. See
 [crow-release](.apm/skills/crow-release/SKILL.md) for release gates and
 [crow-agent-skill-authoring](.apm/skills/crow-agent-skill-authoring/SKILL.md)
 for the asset authoring workflow.

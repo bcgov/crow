@@ -11,10 +11,16 @@ param(
 
     [string]$JsonOutputPath,
 
+    [string]$MermaidCliPath,
+
     [switch]$Check
 )
 
 $ErrorActionPreference = 'Stop'
+$businessRulesRoot = Join-Path $PSScriptRoot '..\..\crow-business-rules'
+Import-Module (Join-Path $businessRulesRoot 'scripts\CrowBusinessRules.psm1') -Force
+$mermaidConfigPath = (Resolve-Path -LiteralPath (
+    Join-Path $businessRulesRoot 'assets\mermaid-config.json')).Path
 $root = (Resolve-Path -LiteralPath $RepoRoot).Path
 $markdownFile = (Resolve-Path -LiteralPath $MarkdownPath).Path
 $expectedMarkdownPath = [System.IO.Path]::GetFullPath(
@@ -98,7 +104,12 @@ function Convert-InlineMarkdown {
 }
 
 function Convert-MarkdownFragment {
-    param([AllowEmptyString()][string]$Value)
+    param(
+        [AllowEmptyString()][string]$Value,
+        [string]$SectionId,
+        [string]$Heading,
+        [string]$CliPath
+    )
 
     $lines = $Value -split "\r?\n"
     $builder = [System.Text.StringBuilder]::new()
@@ -107,6 +118,7 @@ function Convert-MarkdownFragment {
     $inCode = $false
     $codeLanguage = ''
     $codeLines = [System.Collections.Generic.List[string]]::new()
+    $diagramIndex = 0
 
     function Flush-Paragraph {
         if ($paragraph.Count -gt 0) {
@@ -138,59 +150,21 @@ function Convert-MarkdownFragment {
             }
             else {
                 if ($codeLanguage -eq 'mermaid') {
-                    $flowItems = [System.Collections.Generic.List[string]]::new()
-                    foreach ($flowLine in $codeLines) {
-                        $normalizedFlow = $flowLine -replace '-->>|->>|-\.->|==>|-->|->', '-->'
-                        if ($normalizedFlow -notmatch '-->') {
-                            continue
-                        }
-                        $parts = $normalizedFlow -split '-->', 2
-                        $fromToken = $parts[0].Trim()
-                        $toToken = $parts[1].Trim()
-                        $interaction = ''
-                        if ($toToken -match '^\|([^|]+)\|\s*(.+)$') {
-                            $interaction = $Matches[1].Trim()
-                            $toToken = $Matches[2].Trim()
-                        }
-                        elseif ($toToken -match '^([^:]+):\s*(.+)$') {
-                            $toToken = $Matches[1].Trim()
-                            $interaction = $Matches[2].Trim()
-                        }
-
-                        $from = if ($fromToken -match '^[A-Za-z0-9_-]+\s*[\[\(\{]+(.+?)[\]\)\}]+\s*$') {
-                            $Matches[1].Trim()
-                        }
-                        else {
-                            $fromToken
-                        }
-                        $to = if ($toToken -match '^[A-Za-z0-9_-]+\s*[\[\(\{]+(.+?)[\]\)\}]+\s*$') {
-                            $Matches[1].Trim()
-                        }
-                        else {
-                            $toToken
-                        }
-                        $interactionHtml = if ($interaction) {
-                            ' <span>' + (ConvertTo-HtmlText $interaction) + '</span>'
-                        }
-                        else {
-                            ''
-                        }
-                        $flowItems.Add(
-                            '<li><strong>' + (ConvertTo-HtmlText $from) +
-                            '</strong>' + $interactionHtml + ' to <strong>' +
-                            (ConvertTo-HtmlText $to) +
-                            '</strong></li>')
-                    }
-                    if ($flowItems.Count -eq 0) {
-                        throw 'A Mermaid diagram did not contain a supported flow arrow.'
-                    }
+                    $diagramIndex++
+                    $diagramId = "sa-$SectionId-$diagramIndex"
+                    $diagramSource = $codeLines -join "`n"
+                    $alternative = Convert-DiagramTextAlternative -Source $diagramSource -DiagramId $diagramId
+                    $svg = Convert-MermaidDiagram -Source $diagramSource `
+                        -DiagramId $diagramId -RequestedCliPath $CliPath
                     [void]$builder.AppendLine('<figure class="flow-view">')
-                    [void]$builder.AppendLine('<ol class="flow-list">')
-                    foreach ($flowItem in $flowItems) {
-                        [void]$builder.AppendLine($flowItem)
-                    }
-                    [void]$builder.AppendLine('</ol>')
-                    [void]$builder.AppendLine('<figcaption>Architecture flow derived from the canonical Mermaid source.</figcaption>')
+                    [void]$builder.AppendLine($svg)
+                    [void]$builder.AppendLine(
+                        '<details><summary>Text alternative</summary>' +
+                        "<div id=`"$diagramId-description`">$alternative</div></details>")
+                    [void]$builder.AppendLine(
+                        "<figcaption id=`"$diagramId-caption`">" +
+                        (ConvertTo-HtmlText "Architecture diagram $diagramIndex for $Heading. Source is available below.") +
+                        '</figcaption>')
                     [void]$builder.AppendLine('</figure>')
                 }
                 $languageClass = ' class="language-' + (ConvertTo-HtmlText $codeLanguage) + '"'
@@ -293,6 +267,99 @@ function Convert-MarkdownFragment {
     return $builder.ToString()
 }
 
+function Convert-DiagramTextAlternative {
+    param(
+        [string]$Source,
+        [string]$DiagramId
+    )
+
+    $description = [regex]::Match($Source, '(?m)^[ \t]*accDescr:[ \t]*([^\r\n]+)')
+    if (-not $description.Success) {
+        $description = [regex]::Match($Source, '(?ms)^[ \t]*accDescr[ \t]*\{(.*?)\}')
+    }
+    if ($description.Success -and -not [string]::IsNullOrWhiteSpace($description.Groups[1].Value)) {
+        return '<p>' + (ConvertTo-HtmlText $description.Groups[1].Value.Trim()) + '</p>'
+    }
+
+    # Preserve the earlier renderer's readable edge list for existing diagrams
+    # that predate Mermaid's authored accessibility descriptions.
+    $flowItems = [System.Collections.Generic.List[string]]::new()
+    foreach ($line in ($Source -split "\r?\n")) {
+        $normalized = $line -replace '-->>|->>|-\.->|==>|-->|->', '-->'
+        if ($normalized -notmatch '-->') { continue }
+        $parts = $normalized -split '-->', 2
+        $from = $parts[0].Trim()
+        $to = $parts[1].Trim()
+        $interaction = ''
+        if ($to -match '^\|([^|]+)\|\s*(.+)$') {
+            $interaction = $Matches[1].Trim()
+            $to = $Matches[2].Trim()
+        }
+        elseif ($to -match '^([^:]+):\s*(.+)$') {
+            $to = $Matches[1].Trim()
+            $interaction = $Matches[2].Trim()
+        }
+        if ($from -match '^[A-Za-z0-9_-]+\s*[\[\(\{]+(.+?)[\]\)\}]+\s*$') {
+            $from = $Matches[1].Trim()
+        }
+        if ($to -match '^[A-Za-z0-9_-]+\s*[\[\(\{]+(.+?)[\]\)\}]+\s*$') {
+            $to = $Matches[1].Trim()
+        }
+        $interactionHtml = if ($interaction) {
+            ' <span>' + (ConvertTo-HtmlText $interaction) + '</span>'
+        }
+        else { '' }
+        $flowItems.Add(
+            '<li><strong>' + (ConvertTo-HtmlText $from) + '</strong>' +
+            $interactionHtml + ' to <strong>' + (ConvertTo-HtmlText $to) + '</strong></li>')
+    }
+    if ($flowItems.Count -eq 0) {
+        throw "Diagram '$DiagramId' requires an accDescr text alternative when it has no supported flow arrows."
+    }
+    return '<ol class="flow-list">' + ($flowItems -join "`n") + '</ol>'
+}
+
+function Convert-MermaidDiagram {
+    param(
+        [string]$Source,
+        [string]$DiagramId,
+        [string]$RequestedCliPath
+    )
+
+    $sourceErrors = [System.Collections.Generic.List[string]]::new()
+    Test-CrowMermaidSource -Source $Source -Path "Diagram '$DiagramId'" -Errors $sourceErrors
+    if ($sourceErrors.Count -gt 0) {
+        throw ($sourceErrors -join [Environment]::NewLine)
+    }
+    $cliPath = Resolve-CrowMermaidCli -RequestedPath $RequestedCliPath
+    $temporaryRoot = Join-Path ([System.IO.Path]::GetTempPath()) (
+        'crow-solution-mermaid-' + [guid]::NewGuid().ToString('N'))
+    try {
+        New-Item -ItemType Directory -Path $temporaryRoot | Out-Null
+        $inputPath = Join-Path $temporaryRoot 'diagram.mmd'
+        $svgPath = Join-Path $temporaryRoot 'diagram.svg'
+        [System.IO.File]::WriteAllText($inputPath, $Source, $utf8)
+        Invoke-CrowMermaidCli -CliPath $cliPath -InputPath $inputPath -OutputPath $svgPath `
+            -ConfigPath $mermaidConfigPath -SvgId 'graph' -DiagramId $DiagramId
+        $svg = [System.IO.File]::ReadAllText($svgPath)
+        $svg = [regex]::Replace($svg, '^\s*<\?xml[^>]*\?>\s*', '')
+        $svgErrors = [System.Collections.Generic.List[string]]::new()
+        Test-CrowRenderedSvg -Svg $svg -Path "Diagram '$DiagramId'" -Errors $svgErrors
+        if ($svgErrors.Count -gt 0) {
+            throw ("Rendered SVG for diagram '$DiagramId' failed sanitization: " +
+                ($svgErrors -join [Environment]::NewLine))
+        }
+        $svg = ConvertTo-CrowPrefixedSvg -Svg $svg -Prefix "$DiagramId-"
+        return (Set-CrowSvgAccessibleName -Svg $svg `
+            -LabelledBy "$DiagramId-caption $DiagramId-description").Trim()
+    }
+    finally {
+        if (Test-Path -LiteralPath $temporaryRoot) {
+            Remove-Item -LiteralPath $temporaryRoot -Recurse -Force
+        }
+    }
+}
+
 if ($markdown -notmatch '(?m)^#\s+(.+)$') {
     throw 'Canonical Markdown is missing its level-one title.'
 }
@@ -333,7 +400,8 @@ foreach ($match in $matches) {
     [void]$sectionsHtml.Append('<h2>')
     [void]$sectionsHtml.Append((ConvertTo-HtmlText $heading))
     [void]$sectionsHtml.AppendLine('</h2>')
-    [void]$sectionsHtml.Append((Convert-MarkdownFragment $body))
+    [void]$sectionsHtml.Append((Convert-MarkdownFragment -Value $body -SectionId $id `
+        -Heading $heading -CliPath $MermaidCliPath))
     [void]$sectionsHtml.AppendLine('</section>')
 
     $jsonSections.Add([pscustomobject]@{
