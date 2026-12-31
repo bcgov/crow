@@ -43,6 +43,10 @@ it is not deployment or traffic-execution authority.
 12. For error handling, logging/telemetry, user-visible errors, outbound calls, or incident diagnosis, load [`modules/application-diagnostics.md`](modules/application-diagnostics.md) plus the matching companion: [`modules/dotnet/diagnostics.md`](modules/dotnet/diagnostics.md) for .NET, [`modules/java/diagnostics.md`](modules/java/diagnostics.md) for Java, or [`modules/php/diagnostics.md`](modules/php/diagnostics.md) for PHP (the generic module remains the full baseline). Security-event auditing stays in `../crow-security-review/modules/security-logging-and-audit.md`.
 12a. For state transitions, balances/quotas, tenant-scoped mutations, concurrent or retried operations, distributed effects, or privileged tool calls, load [`modules/stateful-operations.md`](modules/stateful-operations.md) and its linked invariant domains.
 13. Add future technologies as sibling folders under `modules/` and update this router. Never load unrelated technology modules.
+14. For release/deployment pipeline authoring, artifact promotion or reviewed
+    migration orchestration, use [Continuous Delivery](../crow-continuous-delivery/SKILL.md).
+    Keep application and migration implementation with their existing owners;
+    no application, pipeline or database execution is implied by that route.
 
 ## Implementation loop
 

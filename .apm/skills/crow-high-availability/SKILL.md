@@ -9,6 +9,12 @@ Use for a maintenance-continuity assessment or design, not ordinary package
 updates, general architecture, pipeline authoring, performance engineering,
 or an unsupported zero-downtime guarantee.
 
+For release/deployment pipeline and GitOps authoring, offer
+[Continuous Delivery](../crow-continuous-delivery/SKILL.md) without launching
+it. The HA report is read-only design evidence, not implementation approval
+or a signed-off CD handoff. CD is not an HA handoff consumer; keep the existing
+consumer schema and its owners unchanged.
+
 ## Context-efficient loading
 
 1. Load [`modules/assessment.md`](modules/assessment.md) for every assessment.

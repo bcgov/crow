@@ -1,0 +1,6 @@
+{
+  "image": {
+    "repository": "REPLACE_WITH_REVIEWED_IMAGE_REPOSITORY",
+    "digest": "REPLACE_WITH_REVIEWED_SHA256_DIGEST"
+  }
+}

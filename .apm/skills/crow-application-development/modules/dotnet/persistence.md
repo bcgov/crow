@@ -31,8 +31,8 @@ This module covers safe implementation only. Database selection, data platform a
 ## Migrations
 
 - Generate, review, and test migrations as source-controlled artifacts.
-- Prefer a deployment migration step or migration bundle over unrestricted production migrate-on-start.
-- If startup migrations are explicitly chosen, use a narrowly privileged identity, distributed coordination, observable failure, and a documented rollback strategy.
+- Deploy reviewed migration scripts or supported bundles through a controlled release step.
+- Never apply migrations at application startup in shared environments, including production; any explicitly chosen startup use is limited to isolated disposable development/test environments.
 - Never swallow migration failure and continue serving against an unknown schema in production.
 
 ## Secrets

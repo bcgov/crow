@@ -3,6 +3,7 @@
 CROW is a public package of agents and skills for agentic software
 development. It supports brownfield architecture, application development,
 Java, .NET, and PHP CI across GitHub Actions, Azure Pipelines, and Jenkins,
+continuous delivery pipeline and GitOps authoring,
 framework and dependency maintenance, accessible B.C. government UX, analytics
 design, testing, security review and remediation, and the project setup needed
 to use those capabilities across repositories.
@@ -49,7 +50,7 @@ than copying Crow into every project.
 For an exact, reproducible install of this release, use:
 
 ```powershell
-apm install bcgov/crow#v1.1.1 --global --target copilot
+apm install bcgov/crow#v1.2.0 --global --target copilot
 ```
 
 ### Updating an installation
@@ -61,7 +62,7 @@ apm update --global --target copilot
 ```
 
 For Crow installed from `#stable`, this picks up the latest published stable
-release. An exact version tag such as `#v1.1.1` remains pinned to that release;
+release. An exact version tag such as `#v1.2.0` remains pinned to that release;
 to follow future releases, install the full package from `#stable` above once.
 APM refreshes the resolved commit in the global lockfile; do not edit it
 manually.
@@ -213,6 +214,13 @@ application tasks described by those references.
 
 ## Agents
 
+- [Crow Continuous Delivery Agent](.apm/agents/crow-continuous-delivery.agent.md) —
+  Authors release/deployment pipelines, immutable-artifact promotion,
+  verification and recovery for .NET,
+  Java and PHP on OpenShift Silver, Gold and Emerald, and .NET on Windows
+  VMs. Includes original Helm/Argo/GitHub resources and Azure release YAML.
+  Authors gated jobs invoking reviewed migration artifacts; does not activate
+  pipelines, deploy, run migrations or guarantee availability.
 - [Crow High Availability Design Agent](.apm/agents/crow-high-availability.agent.md) —
   Assesses and designs business-hours application release/update continuity
   against measurable critical-operation criteria. No implementation,
@@ -226,8 +234,8 @@ application tasks described by those references.
 - [Crow CI Pipeline Agent](.apm/agents/crow-ci-pipelines.agent.md) — Assesses
   and builds Java/.NET/PHP CI across GitHub Actions, Azure Pipelines, and
   Jenkins. Migrates classic builds to Azure YAML, supports retained classic
-  releases, and migrates classic releases to Azure deployment YAML. Also
-  authors Declarative Jenkinsfiles.
+  releases, and offers CD for classic-release migration and release authoring.
+  Also authors Declarative Jenkinsfiles for CI.
 - [Crow B.C. Government UX Agent](.apm/agents/crow-bcgov-ux.agent.md)
 - [Crow Solution Architecture Agent](.apm/agents/crow-solution-architecture.agent.md)
 - [Crow Data Architecture Agent](.apm/agents/crow-data-architecture.agent.md) —
@@ -257,6 +265,15 @@ application tasks described by those references.
 
 ## Skills
 
+- [**crow-continuous-delivery**](.apm/skills/crow-continuous-delivery/SKILL.md) —
+  Authors GitHub Actions and Azure release pipelines, GitOps promotion and
+  gated migration-invocation jobs. Conditional, language-neutral OpenShift
+  delivery guidance, Windows/.NET
+  prerequisites, and secure database-release orchestration using the
+  observed EF, Java or PHP migration mechanism. Public tier guidance is
+  evidence-qualified; target access, controls and restricted prerequisites
+  require operator confirmation. Static authoring validation is not a
+  deployment rehearsal.
 - [**crow-high-availability**](.apm/skills/crow-high-availability/SKILL.md) —
   Evidence-first maintenance-continuity assessment, conditional
   hosting guidance, compatibility design, runbooks, verification criteria and
@@ -270,7 +287,7 @@ application tasks described by those references.
   [GitHub Actions](.apm/skills/crow-ci-pipelines/modules/github-actions.md),
   [Azure Pipelines](.apm/skills/crow-ci-pipelines/modules/azure-pipelines.md),
   and [Jenkins](.apm/skills/crow-ci-pipelines/modules/jenkins.md) guidance.
-  Includes evidence-based optimization, Azure release migration, existing
+  Includes evidence-based optimization, explicit CD release handoff, existing
   automated tests, database-change artifacts, and Sonar placement and
   version discovery.
 - [**crow-bcgov-ux**](.apm/skills/crow-bcgov-ux/SKILL.md) — B.C. Design
@@ -353,7 +370,7 @@ apm install
 apm pack --archive --output build
 ```
 
-The resulting archive is `build/bcgov-crow-1.1.1.zip`. See
+The resulting archive is `build/bcgov-crow-1.2.0.zip`. See
 [crow-release](.apm/skills/crow-release/SKILL.md) for release gates and
 [crow-agent-skill-authoring](.apm/skills/crow-agent-skill-authoring/SKILL.md)
 for the asset authoring workflow.

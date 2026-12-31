@@ -11,6 +11,12 @@ large-scale data-model refactoring during modernization. Application
 boundaries belong to `crow-application-architecture`; solution-wide data
 responsibility belongs to `crow-solution-architecture`.
 
+For release pipelines and deployment sequencing of reviewed migration artifacts, use
+[Continuous Delivery](../crow-continuous-delivery/SKILL.md). Data Architecture
+retains schema, mapping and migration design/implementation; CD consumes that
+plan without changing migration source or executing against a database.
+Application rollback does not authorize or establish safe data recovery.
+
 ## Context-efficient loading
 
 1. Identify the work mode, database engine and version, ORM and migration tool,

@@ -68,8 +68,24 @@ Liquibase, and SQL-first tools such as MyBatis and jOOQ.
   `flyway info` plus the migration files themselves. Flyway dry runs
   (`-dryRunOutput`) need a paid edition; otherwise apply to a disposable
   database first.
-- Run migrations from the pipeline or a dedicated job, not from multiple
-  application instances at start-up unless the tool's locking is verified.
+- Run reviewed migrations from the deployment pipeline or a dedicated release
+  job. Never run migrations at serving-application or business-worker startup
+  in shared environments, including production; tool-native locking is an additional safeguard, not
+  permission for startup execution.
+- For observed Spring Boot, inspect effective per-environment configuration:
+  Flyway/Liquibase auto-configuration can migrate without an explicit code
+  call. Require `spring.flyway.enabled=false` or
+  `spring.liquibase.enabled=false` for the applicable mechanism in serving
+  applications and business workers in shared
+  environments, and verify custom initializers or SQL/Hibernate startup
+  schema changes are also absent. Enabled or unknown startup execution blocks
+  release readiness; a flag alone does not prove all startup writers disabled.
+  See [Spring Boot database initialization](https://docs.spring.io/spring-boot/how-to/data-initialization.html).
+- A separately reviewed Java migration-only job may enable only its intended
+  migrator under the [CD coordination and job gates](../../../crow-continuous-delivery/modules/database-releases.md#java-migration-only-job).
+  This is not a serving-process startup waiver or permission for CD to launch
+  or run a job or edit migration sources. CD may author the gated invocation
+  definition; Data Architecture retains migration source ownership.
 
 ## Testing
 

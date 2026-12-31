@@ -1,14 +1,22 @@
 ---
 name: crow-ci-pipelines
-description: Assess, troubleshoot, and author Java, .NET, or PHP CI in GitHub Actions, Azure Pipelines, or Jenkins, including classic Azure build and release migration to YAML.
+description: Assess, troubleshoot, and author Java, .NET, or PHP artifact-producing CI in GitHub Actions, Azure Pipelines, or Jenkins; migrate classic Azure builds and route existing release requests to CD.
 ---
 
 # CI Pipelines
 
-Use for application CI and requested Azure YAML deployment authoring or
-classic-release migration. Authoring YAML does not authorize provider changes,
+Use for application CI: restore, build, test, scan, package and publish
+artifacts. Authoring YAML does not authorize provider changes,
 pipeline runs, database changes or deployments. Database refreshes and
 unrelated operations remain out of scope.
+
+CI creates artifacts; [Continuous Delivery](../crow-continuous-delivery/SKILL.md)
+owns release/deployment pipelines and classic-release migration. Legacy CI
+requests for combined pipelines or release migration remain recognized:
+inspect their dependencies and offer the explicit CD handoff before release
+writes. Do not silently drop release work or label a build-only result a
+completed combined request. Preserve CD stages and use one serial root-file
+integration owner, preferably with separate build/release templates.
 
 ## Route by evidence
 
@@ -21,8 +29,10 @@ unrelated operations remain out of scope.
    `.github/workflows/` or an explicitly requested GitHub workflow.
    Load [`modules/azure-pipelines.md`](modules/azure-pipelines.md) for
    Azure YAML, classic assessment, or a classic-to-YAML migration.
-   Also load [`modules/azure-release-migration.md`](modules/azure-release-migration.md)
-   when authoring or migrating an Azure YAML deployment pipeline.
+   For Azure release authoring/migration, offer CD rather than loading and
+   executing a second author's workflow. The
+   [old module path](modules/azure-release-migration.md) remains a compatibility
+   pointer.
    Load [`modules/jenkins.md`](modules/jenkins.md) for a `Jenkinsfile`
    or an explicitly requested Jenkins pipeline. Load multiple provider
    modules only when multiple providers are in scope.
@@ -51,10 +61,10 @@ unrelated operations remain out of scope.
 
 Briefly explain each relevant choice and ask only for unknowns:
 
-- New CI (optionally with an Azure YAML deployment pipeline); convert a
+- New CI (optionally with a CD-authored Azure YAML deployment pipeline); convert a
   classic build while retaining its classic release (deployment stays
   unchanged); or convert both build and release to Azure YAML. Explain that
-  authoring deployment YAML does not run it or configure external approvals.
+  CD authors the release slice; YAML does not run it or configure external approvals.
 - Repository/clone and solution/project paths, existing definitions and
   representative run logs. Inspect accessible evidence before asking again.
 - Agent OS and whether Windows agents are self-hosted; number of usable
@@ -89,9 +99,9 @@ Briefly explain each relevant choice and ask only for unknowns:
   packaging applicable database changes; investigate missing infrastructure
   rather than silently skipping a suite. Request approval for consequential
   security or publication changes.
-- **Migrate:** inventory the classic build and release process; map requested
-  build and release requirements to reviewed Azure YAML and separately
-  managed provider controls. Retain the classic release when requested.
+- **Migrate:** inventory the classic build and release process; implement the
+  build slice and pass the release mapping to CD through its explicit handoff.
+  Retain the classic release when requested.
   Compare builds and releases when authorized and safe; cut over only after
   artifact, deployment and control parity and rollback are verified and
   approved. Do not silently drop deployment or operations jobs.

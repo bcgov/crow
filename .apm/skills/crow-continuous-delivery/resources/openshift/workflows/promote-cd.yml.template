@@ -1,0 +1,133 @@
+# Authoring template only. Source workflow/default branch MUST be trusted.
+# Protected environment reviewers/branch controls and an unwatched cd-promote/
+# prefix must be confirmed before separate activation approval.
+name: Propose CD promotion
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Adopted target (inactive targets fail)
+        type: choice
+        required: true
+        options: [development, test, production]
+      build_run_id:
+        description: Successful reviewed CI workflow run ID
+        type: string
+        required: true
+      source_revision:
+        description: Exact full 40-character CI source SHA
+        type: string
+        required: true
+      image_digest:
+        description: Exact requested sha256 image digest
+        type: string
+        required: true
+permissions: {}
+jobs:
+  source-gate:
+    # GitHub workflow VM, not the application image promoted into OpenShift.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Reject dispatch from any other source (no credentials or checkout)
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ||
+                "$GITHUB_WORKFLOW_REF" != "$GITHUB_REPOSITORY/.github/workflows/promote-cd.yml@$GITHUB_REF" ||
+                "$GITHUB_WORKFLOW_SHA" != "$GITHUB_SHA" ||
+                ! "$GITHUB_WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            printf '%s\n' 'Promotion source must be the trusted default-branch workflow commit.'
+            exit 1
+          fi
+  promote:
+    needs: source-gate
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: REPLACE_WITH_PROTECTED_PROMOTION_ENVIRONMENT
+    permissions:
+      contents: write
+      actions: read
+    env:
+      # Fixed reviewed configuration, NOT workflow_dispatch inputs/PR content.
+      EXPECTED_CI_WORKFLOW_ID: REPLACE_WITH_REVIEWED_NUMERIC_CI_WORKFLOW_ID
+      TRUSTED_CI_BRANCH: REPLACE_WITH_TRUSTED_CI_BRANCH
+      EXPECTED_IMAGE_REPOSITORY: REPLACE_WITH_REVIEWED_IMAGE_REPOSITORY
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      BUILD_RUN_ID: ${{ inputs.build_run_id }}
+      SOURCE_REVISION: ${{ inputs.source_revision }}
+      IMAGE_DIGEST: ${{ inputs.image_digest }}
+    steps:
+      # No checkout here: its implicit token would expose the write token to an
+      # additional step. Materialize ONLY helper, schema and selected environment
+      # at the trusted workflow SHA.
+      - name: API-download trusted inputs and validate exact CI release manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { mkdir, writeFile } from 'node:fs/promises';
+          import { dirname } from 'node:path';
+          const e = process.env;
+          function requireValue(ok, message) { if (!ok) throw new Error(message); }
+          requireValue(typeof e.GH_TOKEN === 'string' && /^[A-Za-z0-9_-]+$/.test(e.GH_TOKEN), 'Missing or malformed step token');
+          const targets = {
+            development: 'delivery/environments/development.json',
+            test: 'delivery/environments/test.json',
+            production: 'delivery/environments/production.json',
+          };
+          requireValue(Object.hasOwn(targets, e.TARGET_ENVIRONMENT), 'Invalid environment choice');
+          requireValue(/^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(e.GITHUB_REPOSITORY), 'Invalid repository');
+          requireValue(/^[0-9a-f]{40}$/.test(e.GITHUB_WORKFLOW_SHA)
+            && e.GITHUB_WORKFLOW_SHA === e.GITHUB_SHA && e.GITHUB_EVENT_NAME === 'workflow_dispatch'
+            && e.GITHUB_REF === `refs/heads/${e.DEFAULT_BRANCH}`
+            && e.GITHUB_WORKFLOW_REF === `${e.GITHUB_REPOSITORY}/.github/workflows/promote-cd.yml@${e.GITHUB_REF}`,
+            'Source must be the trusted default-branch workflow commit');
+          for (const [path, limit] of [
+            ['delivery/scripts/update-gitops-image.mjs', 65536],
+            ['delivery/chart/values.schema.json', 32768],
+            [targets[e.TARGET_ENVIRONMENT], 8192],
+          ]) {
+            const response = await fetch(`https://api.github.com/repos/${e.GITHUB_REPOSITORY}/contents/${path}?ref=${e.GITHUB_WORKFLOW_SHA}`, {
+              redirect: 'error', signal: AbortSignal.timeout(30000),
+              headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${e.GH_TOKEN}`,
+                'X-GitHub-Api-Version': '2026-03-10' },
+            });
+            requireValue(response.ok, `Trusted file unavailable (HTTP ${response.status})`);
+            const chunks = [];
+            let size = 0;
+            for await (const chunk of response.body) {
+              size += chunk.length;
+              requireValue(size <= 131072, 'Trusted file API response too large');
+              chunks.push(chunk);
+            }
+            const file = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            requireValue(file.type === 'file' && file.path === path && file.encoding === 'base64'
+              && Number.isInteger(file.size) && file.size > 0 && file.size <= limit
+              && typeof file.content === 'string', 'Invalid trusted file response');
+            const bytes = Buffer.from(file.content, 'base64');
+            requireValue(bytes.length === file.size, 'Trusted file length mismatch');
+            await mkdir(dirname(path), { recursive: true });
+            await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
+          }
+          NODE
+          node --check delivery/scripts/update-gitops-image.mjs
+          node delivery/scripts/update-gitops-image.mjs download
+      - name: Check fixed adopted target and changed digest (no credentials)
+        run: node delivery/scripts/update-gitops-image.mjs check
+      - name: Push one fresh unwatched branch (atomic create-ref only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node delivery/scripts/update-gitops-image.mjs push
+      - name: Human premerge gates
+        run: |
+          printf '%s\n' \
+            'A HUMAN opens the PR. No workflow creates or merges it.' \
+            'Required PR verification checks must actually run and pass at the reviewed head.' \
+            'Review same-digest promotion order and prior-environment acceptance evidence.' \
+            'Where schema changes apply, require approved migration baseline, result, ledger/schema/data postconditions and accountable approval before merge.' \
+            'Failed, timed-out, cancelled or unknown migration/health state blocks merge and rollout; no automatic retry/downmigration.'

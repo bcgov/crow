@@ -1,0 +1,5 @@
+apiVersion: v2
+name: crow-stateless
+description: Original dependency-free stateless HTTP application scaffold
+type: application
+version: 0.1.0

@@ -1,0 +1,113 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["targetTier", "podLabels", "image", "replicaCount", "containerPort", "servicePort", "imagePullSecrets", "existingSecret", "resources", "probes", "route"],
+  "if": { "properties": { "targetTier": { "const": "emerald" } } },
+  "then": { "properties": { "podLabels": { "required": ["DataClass"] } } },
+  "properties": {
+    "targetTier": { "type": "string", "enum": ["silver", "gold", "emerald"] },
+    "podLabels": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 317,
+        "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*/)?[A-Za-z0-9]([A-Za-z0-9_.-]{0,61}[A-Za-z0-9])?$",
+        "not": {
+          "anyOf": [
+            { "enum": ["app.kubernetes.io/name", "app.kubernetes.io/instance", "app.kubernetes.io/managed-by", "helm.sh/chart"] },
+            { "pattern": "^(kubernetes\\.io/|k8s\\.io/|.{254,}/)" }
+          ]
+        }
+      },
+      "properties": {
+        "DataClass": { "type": "string", "enum": ["Low", "Medium", "High"] }
+      },
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 63,
+        "pattern": "^([A-Za-z0-9]([A-Za-z0-9_.-]{0,61}[A-Za-z0-9])?)?$"
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "digest"],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "maxLength": 255,
+          "pattern": "^[a-z0-9]+([.-][a-z0-9]+)+(:[0-9]{1,5})?(/[a-z0-9]+([._-][a-z0-9]+)*)+$"
+        },
+        "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+      }
+    },
+    "replicaCount": { "type": "integer", "minimum": 1, "maximum": 100 },
+    "containerPort": { "type": "integer", "minimum": 1024, "maximum": 65535 },
+    "servicePort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+    "imagePullSecrets": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": { "name": { "$ref": "#/definitions/secretName" } }
+      }
+    },
+    "existingSecret": {
+      "anyOf": [{ "const": "" }, { "$ref": "#/definitions/secretName" }]
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests", "limits"],
+      "properties": {
+        "requests": { "$ref": "#/definitions/quantities" },
+        "limits": { "$ref": "#/definitions/quantities" }
+      }
+    },
+    "probes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["startupPath", "readinessPath", "livenessPath"],
+      "properties": {
+        "startupPath": { "$ref": "#/definitions/httpPath" },
+        "readinessPath": { "$ref": "#/definitions/httpPath" },
+        "livenessPath": { "$ref": "#/definitions/httpPath" }
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "host"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "host": { "type": "string" }
+      },
+      "if": { "properties": { "enabled": { "const": true } } },
+      "then": {
+        "properties": {
+          "host": {
+            "maxLength": 253,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$"
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "secretName": { "type": "string", "maxLength": 253, "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$" },
+    "httpPath": { "type": "string", "maxLength": 256, "pattern": "^/[A-Za-z0-9/_-]*$" },
+    "quantities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cpu", "memory", "ephemeral-storage"],
+      "properties": {
+        "cpu": { "type": "string", "pattern": "^([1-9][0-9]*m|[1-9][0-9]*)$" },
+        "memory": { "type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi)$" },
+        "ephemeral-storage": { "type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi)$" }
+      }
+    }
+  }
+}

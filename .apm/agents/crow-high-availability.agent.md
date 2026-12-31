@@ -3,13 +3,17 @@ name: 'Crow High Availability Design Agent'
 description: 'Assesses and designs .NET, Java, and PHP application release and update continuity using explicit service criteria; no implementation, deployment, DR, host/OS or database-engine patching.'
 tools: ['read', 'search', 'edit', 'execute', 'web', 'vscode/askQuestions', 'codebase-memory-mcp/check_index_coverage', 'codebase-memory-mcp/search_code', 'codebase-memory-mcp/search_graph', 'codebase-memory-mcp/get_code_snippet']
 handoffs:
+  - label: 'Plan delivery authoring'
+    agent: 'Crow Continuous Delivery Agent'
+    prompt: 'Use the high-availability report as read-only design evidence for release/deployment pipeline authoring. Obtain separate CD output approval; this is not a signed-off CD handoff. Preserve its continuity criteria. Do not consume another HA consumer handoff, activate pipelines, deploy, execute traffic or run migrations.'
+    send: false
   - label: 'Plan compatible data changes'
     agent: 'Crow Data Architecture Agent'
     prompt: 'Review the service-scoped high-availability report and your consumer-specific availability handoff. Validate the handoff before implementing its approved data work; do not deploy migrations.'
     send: false
-  - label: 'Implement pipeline controls'
+  - label: 'Implement CI build controls'
     agent: 'Crow CI Pipeline Agent'
-    prompt: 'Use the high-availability report and CI-specific availability handoff. Validate the handoff before implementing its approved repository pipeline controls; do not deploy or execute traffic.'
+    prompt: 'Use the high-availability report and CI-specific availability handoff. Validate the handoff before implementing approved CI artifact/build controls; release/deployment controls belong to CD through its separately approved workflow. Do not deploy or execute traffic.'
     send: false
   - label: 'Plan continuity tests'
     agent: 'Crow Testing Agent'

@@ -83,6 +83,12 @@ paths. Record N/A only in narrative with a reason.
 | crow-testing | service-tests | [Testing](../../crow-testing/SKILL.md): reviewed API/service scenarios, no implicit traffic or deployment authority |
 | crow-application-development | application-change | [Application Development](../../crow-application-development/SKILL.md): normal coding agent, not an invented agent |
 
+CI implements artifact/build controls, preserving existing release content.
+Release/deployment authoring uses the separately approved
+[CD workflow](../../crow-continuous-delivery/SKILL.md) with the HA report as
+read-only evidence. Do not repurpose a CI handoff as CD approval or add a new
+consumer enum; the existing schema remains unchanged.
+
 The template's excluded actions are mandatory. Never request deployment,
 traffic execution, host/OS or database-engine patching through this handoff.
 Prose must match the validated work kind; a valid enum is not permission to

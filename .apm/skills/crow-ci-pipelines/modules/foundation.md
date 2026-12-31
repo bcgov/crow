@@ -33,6 +33,11 @@ not a success-shaped warning.
   migrations or data fixes against a shared database in CI; deployment,
   approval, and rollback remain separate decisions. Fail if expected
   change files or packaged outputs are missing.
+- When using CD's optional same-repository GitHub GitOps profile, produce its
+  [release manifest](github-actions.md#gitops-promotion-manifest) from the
+  actual successful build/run and immutable image output. This adapter is
+  not a replacement for existing artifact contracts or a new migration ledger.
+  CD owns consumption/promotion; CI owns producing and publishing the proof.
 
 ## Trust and supply chain
 

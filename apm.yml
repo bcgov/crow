@@ -1,6 +1,6 @@
 name: bcgov-crow
-version: 1.1.1
-description: Global agents and skills for getting started and coordinated task prompting, project context and Copilot instructions, application CI and maintenance continuity design, legacy modernization, Raven setup, accessible B.C. government UX, architecture, analytics design, data architecture, REST/SOAP API modernization, framework and dependency updates, secure development, review, remediation, documentation, reporting, Crow authoring, and releases.
+version: 1.2.0
+description: Global agents and skills for getting started and coordinated task prompting, project context and Copilot instructions, application CI, continuous delivery authoring and maintenance continuity design, legacy modernization, Raven setup, accessible B.C. government UX, architecture, analytics design, data architecture, REST/SOAP API modernization, framework and dependency updates, secure development, review, remediation, documentation, reporting, Crow authoring, and releases.
 type: hybrid
 author:
   name: bcgov
@@ -9,6 +9,7 @@ repository: https://github.com/bcgov/crow
 keywords:
   - crow-getting-started
   - crow-ci-pipelines
+  - crow-continuous-delivery
   - crow-high-availability
   - crow-bcgov-ux
   - crow-application-architecture
@@ -45,6 +46,7 @@ includes:
   - .apm/agents
   - .apm/skills/crow-getting-started
   - .apm/skills/crow-ci-pipelines
+  - .apm/skills/crow-continuous-delivery
   - .apm/skills/crow-high-availability
   - .apm/skills/crow-application-architecture/SKILL.md
   - .apm/skills/crow-application-architecture/modules

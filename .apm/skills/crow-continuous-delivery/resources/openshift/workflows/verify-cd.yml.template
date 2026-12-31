@@ -1,0 +1,37 @@
+# Adoption/activation is separate approval. This template is not an active workflow.
+name: Verify CD resources
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout PR merge revision (read-only isolated job)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, node24
+        with:
+          persist-credentials: false
+      - name: Parse Node helpers
+        run: |
+          node --check delivery/scripts/update-gitops-image.mjs
+          node --check delivery/scripts/update-gitops-image.test.mjs
+      - name: Install pinned offline renderer
+        id: helm
+        shell: pwsh
+        run: |
+          $destination = Join-Path $env:RUNNER_TEMP ('crow-helm-' + [guid]::NewGuid().ToString('N'))
+          $helmPath = ./delivery/scripts/Install-CrowHelm.ps1 -Destination $destination
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "executable=$helmPath" -Encoding utf8
+      - name: Test promotion identity and transformation
+        run: node --test delivery/scripts/update-gitops-image.test.mjs
+      - name: Lint, schema-check and render every adopted environment offline
+        shell: pwsh
+        env:
+          HELM_PATH: ${{ steps.helm.outputs.executable }}
+        run: |
+          ./delivery/scripts/Test-CrowHelmVersion.Tests.ps1
+          ./delivery/scripts/Test-CrowOpenShiftResources.Tests.ps1 `
+            -HelmPath "$env:HELM_PATH" `
+            -EnvironmentDirectory ./delivery/environments
