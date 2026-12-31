@@ -41,10 +41,11 @@ function Invoke-ValidatorTest {
     if ($ExpectedMessage -and -not $normalizedOutput.Contains($ExpectedMessage)) {
         throw "$Name did not report '$ExpectedMessage'.`n$($result -join [Environment]::NewLine)"
     }
-    Write-Host "Passed: $Name"
+    Write-Information -InformationAction Continue "Passed: $Name"
 }
 
 function New-TestOutputLink {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private test-fixture helper; unconditional setup or teardown is required for deterministic assertions and cleanup, not a user-facing operation.')]
     param(
         [string]$LinkPath,
         [string]$TargetPath
@@ -65,6 +66,7 @@ function New-TestOutputLink {
 }
 
 function Remove-TestOutputLink {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private test-fixture helper; unconditional setup or teardown is required for deterministic assertions and cleanup, not a user-facing operation.')]
     param([string]$LinkPath)
 
     if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
@@ -247,7 +249,7 @@ exit 0
         $renderedHtml -notmatch '<code class="language-mermaid">') {
         throw 'Renderer did not preserve SVG references or the encoded Mermaid source.'
     }
-    Write-Host 'Passed: renderer output is safe, rich, and newline-stable'
+    Write-Information -InformationAction Continue 'Passed: renderer output is safe, rich, and newline-stable'
 
     $classOnlyDocument = [regex]::Replace(
         $validDocument,
@@ -285,7 +287,7 @@ exit 0
             throw "Expected one Mermaid invocation per diagram, got $invocationCount for $($svgMatches.Count) diagrams."
         }
     }
-    Write-Host 'Passed: each diagram renders once with or without optional JSON'
+    Write-Information -InformationAction Continue 'Passed: each diagram renders once with or without optional JSON'
     Remove-Item -LiteralPath $jsonPath -Force
     [System.IO.File]::WriteAllText($htmlPath, $renderedHtml, $utf8)
 
@@ -326,7 +328,7 @@ exit 0
         throw 'Renderer did not fail clearly for an unavailable Mermaid CLI without replacing HTML.'
     }
     Remove-Item -LiteralPath $jsonPath -Force
-    Write-Host 'Passed: CLI failures and unsafe diagrams leave outputs unchanged'
+    Write-Information -InformationAction Continue 'Passed: CLI failures and unsafe diagrams leave outputs unchanged'
 
     $withoutDescription = [regex]::Replace(
         $renderedHtml, '(?s)(<div id="[^"]+-description">).*?(</div>)', '$1$2')
@@ -426,7 +428,7 @@ exit 0
     if (-not $pathGuarded -or (Test-Path -LiteralPath $outsidePath)) {
         throw 'Renderer accepted an output path outside docs.'
     }
-    Write-Host 'Passed: renderer output path guarded'
+    Write-Information -InformationAction Continue 'Passed: renderer output path guarded'
 
     Remove-Item -LiteralPath $htmlPath -Force
     New-TestOutputLink -LinkPath $htmlPath -TargetPath $linkedHtmlTarget
@@ -443,7 +445,7 @@ exit 0
         throw 'Renderer followed an existing HTML output symbolic link.'
     }
     Remove-TestOutputLink $htmlPath
-    Write-Host 'Passed: renderer HTML symbolic-link target guarded'
+    Write-Information -InformationAction Continue 'Passed: renderer HTML symbolic-link target guarded'
 
     New-TestOutputLink -LinkPath $jsonPath -TargetPath $linkedJsonTarget
     $jsonLinkGuarded = $false
@@ -459,7 +461,7 @@ exit 0
         throw 'Renderer followed an existing JSON output symbolic link.'
     }
     Remove-TestOutputLink $jsonPath
-    Write-Host 'Passed: renderer JSON symbolic-link target guarded'
+    Write-Information -InformationAction Continue 'Passed: renderer JSON symbolic-link target guarded'
 }
 finally {
     if (Test-Path -LiteralPath $fixtureRoot) {

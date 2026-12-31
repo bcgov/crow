@@ -333,7 +333,7 @@ foreach ($validationError in $errors) {
     Write-Error $validationError -ErrorAction Continue
 }
 
-Write-Host "Solution architecture output validation: $($errors.Count) error(s)."
+Write-Information -InformationAction Continue "Solution architecture output validation: $($errors.Count) error(s)."
 if ($errors.Count -gt 0) {
     exit 1
 }

@@ -86,7 +86,7 @@ function Get-Text {
     return [string]$Value
 }
 
-function Get-Items {
+function Get-DataItem {
     param([AllowNull()][object]$Value)
     if ($null -eq $Value) { return @() }
     return @($Value)
@@ -207,18 +207,18 @@ try {
     $commit = Get-Text $application.commit
     $generated = Get-Text $data.generated
 
-    $rules = @(Get-Items $data.rules)
-    $diagrams = @(Get-Items $data.diagrams)
-    $groups = @(Get-Items $data.facet_groups)
-    $sources = @(Get-Items $data.documentation_sources)
-    $openQuestions = @(Get-Items (Get-CrowProperty $data 'open_questions'))
+    $rules = @(Get-DataItem $data.rules)
+    $diagrams = @(Get-DataItem $data.diagrams)
+    $groups = @(Get-DataItem $data.facet_groups)
+    $sources = @(Get-DataItem $data.documentation_sources)
+    $openQuestions = @(Get-DataItem (Get-CrowProperty $data 'open_questions'))
     $gap = $data.documentation_gap
 
     $facetLabels = @{}
     $facetGroupLabels = @{}
     $facetDescriptions = @{}
     foreach ($group in $groups) {
-        foreach ($facet in Get-Items $group.facets) {
+        foreach ($facet in Get-DataItem $group.facets) {
             $facetLabels[$facet.id] = Get-Text $facet.label
             $facetGroupLabels[$facet.id] = Get-Text $group.label
             $facetDescriptions[$facet.id] = Get-Text (Get-CrowProperty $facet 'description')
@@ -231,7 +231,7 @@ try {
     $activeCount = 0
     $retiredCount = 0
     foreach ($rule in $rules) {
-        foreach ($facetRef in Get-Items $rule.facets) {
+        foreach ($facetRef in Get-DataItem $rule.facets) {
             if ($facetCounts.ContainsKey($facetRef)) { $facetCounts[$facetRef]++ }
             else { $facetCounts[$facetRef] = 1 }
         }
@@ -312,7 +312,7 @@ try {
 
     $facetRows = New-Object 'System.Collections.Generic.List[string]'
     foreach ($group in $groups) {
-        foreach ($facet in Get-Items $group.facets) {
+        foreach ($facet in Get-DataItem $group.facets) {
             $count = 0
             if ($facetCounts.ContainsKey($facet.id)) { $count = $facetCounts[$facet.id] }
             $facetRows.Add(('| {0} | {1} | {2} | {3} |' -f
@@ -354,7 +354,7 @@ try {
             $section.Add(('- **Reconciliation note:** {0}' -f
                 (ConvertTo-CrowMarkdownCell $reconciliationNote)))
         }
-        $facetTexts = @(Get-Items $rule.facets | ForEach-Object {
+        $facetTexts = @(Get-DataItem $rule.facets | ForEach-Object {
             ConvertTo-CrowMarkdownCell ('{0}: {1}' -f $facetGroupLabels[$_], $facetLabels[$_])
         })
         $section.Add(('- **Facets:** {0}' -f ($facetTexts -join '; ')))
@@ -374,7 +374,7 @@ try {
             $section.Add('**Rationale.** ' + (ConvertTo-CrowMarkdownText $rationale))
         }
 
-        $citations = @(Get-Items $rule.citations)
+        $citations = @(Get-DataItem $rule.citations)
         $section.Add('')
         $section.Add('**Implementation evidence**')
         $section.Add('')
@@ -392,7 +392,7 @@ try {
                 (Get-Text $citation.commit)))
         }
 
-        $documentationRefs = @(Get-Items $rule.documentation_refs)
+        $documentationRefs = @(Get-DataItem $rule.documentation_refs)
         if ($documentationRefs.Count -gt 0) {
             $section.Add('')
             $section.Add(('**Documentation references:** {0}' -f
@@ -404,7 +404,7 @@ try {
     $diagramSections = New-Object 'System.Collections.Generic.List[string]'
     foreach ($diagram in $diagrams) {
         $diagramId = Get-Text $diagram.id
-        $ruleRefs = @(Get-Items $diagram.rule_refs | ForEach-Object { ConvertTo-CrowMarkdownCell $_ })
+        $ruleRefs = @(Get-DataItem $diagram.rule_refs | ForEach-Object { ConvertTo-CrowMarkdownCell $_ })
         $diagramSections.Add((@(
             ('### {0}' -f (ConvertTo-CrowMarkdownCell $diagram.title))
             ''
@@ -495,7 +495,7 @@ try {
     foreach ($group in $groups) {
         $groupId = Get-Text $group.id
         $options = New-Object 'System.Collections.Generic.List[string]'
-        foreach ($facet in Get-Items $group.facets) {
+        foreach ($facet in Get-DataItem $group.facets) {
             $facetId = Get-Text $facet.id
             $inputId = 'facet-' + $facetId.Replace('.', '-')
             $count = 0
@@ -529,7 +529,7 @@ $($options -join "`n")
         $cardId = 'rule-' + $ruleId
         $classification = Get-Text $rule.reconciliation.classification
         $status = Get-Text $rule.status
-        $facetRefs = @(Get-Items $rule.facets)
+        $facetRefs = @(Get-DataItem $rule.facets)
         $ruleIndexRows.Add(@"
         <tr data-rule-id="$(ConvertTo-CrowHtmlText $ruleId)">
           <th scope="row"><a href="#$(ConvertTo-CrowHtmlText $cardId)">$(ConvertTo-CrowHtmlText $ruleId)</a></th>
@@ -540,7 +540,7 @@ $($options -join "`n")
         </tr>
 "@)
         $matchNotes = @{}
-        foreach ($note in Get-Items (Get-CrowProperty $rule 'match_notes')) {
+        foreach ($note in Get-DataItem (Get-CrowProperty $rule 'match_notes')) {
             $matchNotes[$note.facet] = Get-Text $note.reason
         }
 
@@ -557,7 +557,7 @@ $($options -join "`n")
         }
 
         $citationItems = New-Object 'System.Collections.Generic.List[string]'
-        foreach ($citation in Get-Items $rule.citations) {
+        foreach ($citation in Get-DataItem $rule.citations) {
             $line = Get-CitationLine $citation
             $lineMarkup = ''
             if ($null -ne $line) {
@@ -572,7 +572,7 @@ $($options -join "`n")
         }
 
         $documentationItems = New-Object 'System.Collections.Generic.List[string]'
-        foreach ($documentationRef in Get-Items $rule.documentation_refs) {
+        foreach ($documentationRef in Get-DataItem $rule.documentation_refs) {
             $documentationItems.Add("        <li><a href=`"#doc-$(ConvertTo-CrowHtmlText $documentationRef)`">$(ConvertTo-CrowHtmlText $documentationRef)</a></li>")
         }
         $documentationMarkup = ''
@@ -640,7 +640,7 @@ $($ruleIndexRows -join "`n")
     $diagramMarkup = New-Object 'System.Collections.Generic.List[string]'
     foreach ($diagram in $diagrams) {
         $diagramId = Get-Text $diagram.id
-        $ruleRefs = @(Get-Items $diagram.rule_refs | ForEach-Object {
+        $ruleRefs = @(Get-DataItem $diagram.rule_refs | ForEach-Object {
             $ruleRef = ConvertTo-CrowHtmlText $_
             "<a href=`"#rule-$ruleRef`">$ruleRef</a>"
         })
@@ -816,8 +816,8 @@ $(@($openQuestions | ForEach-Object { "        <li>$(ConvertTo-CrowHtmlText $_)<
             $htmlOutputPath     = $htmlDocument
         })
 
-    Write-Host "Rendered: $markdownOutputPath"
-    Write-Host "Rendered: $htmlOutputPath"
+    Write-Information -InformationAction Continue "Rendered: $markdownOutputPath"
+    Write-Information -InformationAction Continue "Rendered: $htmlOutputPath"
     exit 0
 }
 catch {

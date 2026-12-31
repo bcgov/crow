@@ -243,7 +243,7 @@ try {
         '-Action', 'Audit',
         '-TargetRepo', $eofRoot)
 
-    Write-Host 'Crow testing template synchronization checks passed.'
+    Write-Information -InformationAction Continue 'Crow testing template synchronization checks passed.'
 }
 finally {
     if (Test-Path -LiteralPath $tempRoot) {

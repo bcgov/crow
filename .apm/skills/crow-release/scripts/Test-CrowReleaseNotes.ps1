@@ -59,4 +59,4 @@ if (-not $NotesContent.Contains($archiveName) -or
     throw 'Release notes do not identify the exact archive and checksum.'
 }
 
-Write-Host "Release notes validated for v$Version."
+Write-Information -InformationAction Continue "Release notes validated for v$Version."

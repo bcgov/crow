@@ -35,7 +35,7 @@ function Add-ValidationWarning {
     $warnings.Add($Message)
 }
 
-function Get-NormalizedContextBytes {
+function Get-NormalizedContextByteCount {
     param([System.IO.FileInfo]$File)
 
     $content = [System.IO.File]::ReadAllText($File.FullName)
@@ -113,7 +113,7 @@ if ($errors.Count -eq 0) {
     if ($apmContent -match '(?m)^includes:\s*auto\s*$') {
         Add-ValidationError "apm.yml must use an explicit publication allowlist; includes: auto can package ignored evidence."
     }
-    $includePaths = @(Get-CrowRootPublicationPaths -Content $apmContent)
+    $includePaths = @(Get-CrowRootPublicationPath -Content $apmContent)
     if ($includePaths.Count -eq 0) {
         Add-ValidationError 'apm.yml does not contain explicit .apm publication paths.'
     }
@@ -208,7 +208,7 @@ if ($errors.Count -eq 0) {
         elseif ($completionGate -notmatch 'interaction-contracts\.md') {
             Add-ValidationError "$($agentFile.FullName): the Completion gate must link to the standard completion report in interaction-contracts.md."
         }
-        $handoffResult = Get-AgentHandoffs -Path $agentFile.FullName
+        $handoffResult = Get-AgentHandoff -Path $agentFile.FullName
         foreach ($handoffError in $handoffResult.Errors) {
             Add-ValidationError "$($agentFile.FullName): $handoffError"
         }
@@ -221,7 +221,7 @@ if ($errors.Count -eq 0) {
         else {
             $names[$frontmatter.name] = $agentFile.FullName
         }
-        $contextBytes = Get-NormalizedContextBytes $agentFile
+        $contextBytes = Get-NormalizedContextByteCount $agentFile
         if ($contextBytes -gt $MaxAgentBytes) {
             Add-ValidationWarning "$($agentFile.FullName): $contextBytes normalized UTF-8 bytes exceeds the $MaxAgentBytes-byte agent context threshold."
         }
@@ -274,7 +274,7 @@ if ($errors.Count -eq 0) {
 
         $relativeSkillPath = $skillFile.Directory.FullName.Substring($root.Length + 1).Replace('\', '/')
         $actualSkillPaths.Add($relativeSkillPath)
-        $contextBytes = Get-NormalizedContextBytes $skillFile
+        $contextBytes = Get-NormalizedContextByteCount $skillFile
         if ($contextBytes -gt $MaxSkillBytes) {
             Add-ValidationWarning "$($skillFile.FullName): $contextBytes normalized UTF-8 bytes exceeds the $MaxSkillBytes-byte skill-router context threshold."
         }
@@ -329,7 +329,7 @@ if ($errors.Count -eq 0) {
     $moduleFiles = @(Get-ChildItem $skillsPath -File -Filter '*.md' -Recurse |
         Where-Object { $_.FullName -match '[\\/]modules[\\/]' })
     foreach ($moduleFile in $moduleFiles) {
-        $contextBytes = Get-NormalizedContextBytes $moduleFile
+        $contextBytes = Get-NormalizedContextByteCount $moduleFile
         if ($contextBytes -gt $MaxModuleBytes) {
             Add-ValidationWarning "$($moduleFile.FullName): $contextBytes normalized UTF-8 bytes exceeds the $MaxModuleBytes-byte module context threshold."
         }
@@ -439,7 +439,7 @@ foreach ($validationError in $errors) {
     Write-Error $validationError -ErrorAction Continue
 }
 
-Write-Host "Crow asset validation: $($errors.Count) error(s), $($warnings.Count) warning(s)."
+Write-Information -InformationAction Continue "Crow asset validation: $($errors.Count) error(s), $($warnings.Count) warning(s)."
 if ($errors.Count -gt 0 -or ($StrictContext -and $warnings.Count -gt 0)) {
     exit 1
 }

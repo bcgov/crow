@@ -37,7 +37,7 @@ function Assert-Condition {
     if (-not $Condition) { throw $Message }
 }
 
-function Assert-Contains {
+function Assert-TextContainment {
     param(
         [Parameter(Mandatory)][string]$Text,
         [Parameter(Mandatory)][string]$Expected,
@@ -49,7 +49,7 @@ function Assert-Contains {
     }
 }
 
-function Assert-NotContains {
+function Assert-NoTextContainment {
     param(
         [Parameter(Mandatory)][string]$Text,
         [Parameter(Mandatory)][string]$Unexpected,
@@ -62,6 +62,7 @@ function Assert-NotContains {
 }
 
 function New-CaseDirectory {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private test-fixture helper; unconditional setup or teardown is required for deterministic assertions and cleanup, not a user-facing operation.')]
     param([Parameter(Mandatory)][string]$Name)
 
     $path = Join-Path $fixtureRoot $Name
@@ -164,6 +165,9 @@ exit 0
 }
 
 function New-BaseData {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Pure in-memory factory or text transformation; does not change external state.')]
+    param()
+
     return [ordered]@{
         schema_version        = '1.0'
         application           = [ordered]@{
@@ -433,6 +437,7 @@ function New-PathDiscoveryStub {
       Reproduces npm's Windows shim layout: a PowerShell wrapper (mmdc.ps1) that
       PowerShell resolves first, next to the executable the renderer must find.
     #>
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private test-fixture helper; unconditional setup or teardown is required for deterministic assertions and cleanup, not a user-facing operation.')]
     param([Parameter(Mandatory)][string]$Directory)
 
     $decoyPath = Join-Path $Directory 'mmdc.ps1'
@@ -470,6 +475,7 @@ function New-ProbeHtml {
       Wraps a body fragment in the structure the report template produces: one
       style element and exactly one attribute-free inline script block.
     #>
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Pure in-memory factory or text transformation; does not change external state.')]
     param(
         [string]$Body = '<p>Report body.</p>',
         [string]$Script = 'var total = 1;',
@@ -490,6 +496,7 @@ function New-StubGit {
       extraction helper is exercised on exactly the bytes a real 'git show'
       would produce, including non-ASCII UTF-8 content.
     #>
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private test-fixture helper; unconditional setup or teardown is required for deterministic assertions and cleanup, not a user-facing operation.')]
     param(
         [Parameter(Mandatory)][string]$Directory,
         [Parameter(Mandatory)][AllowEmptyString()][string]$Payload,
@@ -575,7 +582,7 @@ function Get-TemporaryArtifact {
         Where-Object { $_.Name -like '*.tmp' -or $_.Name -like '*.bak' })
 }
 
-function Assert-NoOutputFiles {
+function Assert-NoOutputFile {
     param([Parameter(Mandatory)][object]$Result, [Parameter(Mandatory)][string]$Name)
 
     Assert-Condition (-not (Test-Path -LiteralPath $Result.MarkdownPath)) `
@@ -599,12 +606,12 @@ function Invoke-FailureCase {
     $result = Invoke-Renderer -Directory $directory -StubMode $StubMode
 
     Assert-Condition ($result.ExitCode -ne 0) "$Name should have failed. Output: $($result.Output)"
-    Assert-NoOutputFiles -Result $result -Name $Name
+    Assert-NoOutputFile -Result $result -Name $Name
     if ($ExpectedMessage) {
-        Assert-Contains -Text $result.Output -Expected $ExpectedMessage `
+        Assert-TextContainment -Text $result.Output -Expected $ExpectedMessage `
             -Message "$Name did not report the expected failure"
     }
-    Write-Host "Passed: $Name"
+    Write-Information -InformationAction Continue "Passed: $Name"
     $script:passed++
 }
 
@@ -631,9 +638,9 @@ try {
             '```mermaid',
             'implemented-only',
             'retired rule identifiers are never reused')) {
-        Assert-Contains -Text $markdown -Expected $expected -Message 'Markdown output is incomplete'
+        Assert-TextContainment -Text $markdown -Expected $expected -Message 'Markdown output is incomplete'
     }
-    Assert-NotContains -Text $markdown -Unexpected '{{' -Message 'Markdown output has unresolved placeholders'
+    Assert-NoTextContainment -Text $markdown -Unexpected '{{' -Message 'Markdown output has unresolved placeholders'
 
     foreach ($expected in @(
             'aria-live="polite"',
@@ -666,23 +673,23 @@ try {
             'Match reasons<span class="visually-hidden"> for BR-0002</span>',
             '.visually-hidden {',
             '<svg')) {
-        Assert-Contains -Text $html -Expected $expected -Message 'HTML output is incomplete'
+        Assert-TextContainment -Text $html -Expected $expected -Message 'HTML output is incomplete'
     }
     foreach ($unexpected in @('{{', '<link', '@import', 'href="http://', 'integrity=')) {
-        Assert-NotContains -Text $html -Unexpected $unexpected -Message 'HTML output is not self-contained'
+        Assert-NoTextContainment -Text $html -Unexpected $unexpected -Message 'HTML output is not self-contained'
     }
-    Assert-Contains -Text $html -Expected '(function () {' `
+    Assert-TextContainment -Text $html -Expected '(function () {' `
         -Message 'The bundled behaviour script was not injected into the script element'
-    Assert-Contains -Text $html -Expected ':root {' `
+    Assert-TextContainment -Text $html -Expected ':root {' `
         -Message 'The bundled stylesheet was not injected into the style element'
-    Assert-NotContains -Text $html -Unexpected '/*{{' `
+    Assert-NoTextContainment -Text $html -Unexpected '/*{{' `
         -Message 'HTML output still contains a comment-wrapped injection point'
     Assert-Condition (-not ([regex]::IsMatch($html, '(?i)\ssrc\s*='))) `
         'HTML output loads an external subresource.'
     Assert-Condition ([System.IO.File]::ReadAllBytes($result.HtmlPath)[0] -ne 239) `
         'HTML output was written with a UTF-8 BOM.'
-    Assert-NotContains -Text $html -Unexpected "`r`n" -Message 'HTML output uses platform-specific line endings'
-    Write-Host 'Passed: renders a valid report with accessible facet state and self-contained output'
+    Assert-NoTextContainment -Text $html -Unexpected "`r`n" -Message 'HTML output uses platform-specific line endings'
+    Write-Information -InformationAction Continue 'Passed: renders a valid report with accessible facet state and self-contained output'
     $passed++
 
     # -----------------------------------------------------------------
@@ -690,13 +697,13 @@ try {
     # -----------------------------------------------------------------
     $stylesheetPath = Join-Path $skillRoot 'assets\business-rules.css'
     $stylesheet = [System.IO.File]::ReadAllText($stylesheetPath)
-    Assert-Contains -Text $stylesheet -Expected 'details:not([open]) > :not(summary)' `
+    Assert-TextContainment -Text $stylesheet -Expected 'details:not([open]) > :not(summary)' `
         -Message 'Print styles must expose content from closed disclosure elements'
-    Assert-Contains -Text $stylesheet -Expected 'details > summary' `
+    Assert-TextContainment -Text $stylesheet -Expected 'details > summary' `
         -Message 'Print styles must hide disclosure summaries after exposing their content'
-    Assert-Contains -Text $stylesheet -Expected '@media print' `
+    Assert-TextContainment -Text $stylesheet -Expected '@media print' `
         -Message 'Print styles must include a print media block'
-    Write-Host 'Passed: print styles preserve collapsed report content without JavaScript'
+    Write-Information -InformationAction Continue 'Passed: print styles preserve collapsed report content without JavaScript'
     $passed++
 
     # -----------------------------------------------------------------
@@ -715,9 +722,9 @@ try {
             'id="br-application-lifecycle-arrowhead"',
             'url(#br-intake-decision-arrowhead)',
             'url(#br-application-lifecycle-arrowhead)')) {
-        Assert-Contains -Text $html -Expected $expected -Message 'Diagram identifiers were not made unique'
+        Assert-TextContainment -Text $html -Expected $expected -Message 'Diagram identifiers were not made unique'
     }
-    Write-Host 'Passed: multiple diagrams inline with unique identifiers'
+    Write-Information -InformationAction Continue 'Passed: multiple diagrams inline with unique identifiers'
     $passed++
 
     # -----------------------------------------------------------------
@@ -732,13 +739,13 @@ try {
     Assert-Condition ($result.ExitCode -eq 0) "Escaping render failed. Output: $($result.Output)"
     $markdown = [System.IO.File]::ReadAllText($result.MarkdownPath)
     $html = [System.IO.File]::ReadAllText($result.HtmlPath)
-    Assert-NotContains -Text $html -Unexpected '<script>alert(1)</script>' -Message 'HTML escaping failed'
-    Assert-Contains -Text $html -Expected '&lt;script&gt;alert(1)&lt;/script&gt;' -Message 'HTML escaping failed'
-    Assert-Contains -Text $html -Expected '&amp;' -Message 'HTML escaping failed'
-    Assert-NotContains -Text $markdown -Unexpected '<script>' -Message 'Markdown escaping failed'
-    Assert-Contains -Text $markdown -Expected '\<script\>' -Message 'Markdown escaping failed'
-    Assert-Contains -Text $markdown -Expected '\|' -Message 'Markdown table escaping failed'
-    Write-Host 'Passed: escapes HTML and Markdown per context'
+    Assert-NoTextContainment -Text $html -Unexpected '<script>alert(1)</script>' -Message 'HTML escaping failed'
+    Assert-TextContainment -Text $html -Expected '&lt;script&gt;alert(1)&lt;/script&gt;' -Message 'HTML escaping failed'
+    Assert-TextContainment -Text $html -Expected '&amp;' -Message 'HTML escaping failed'
+    Assert-NoTextContainment -Text $markdown -Unexpected '<script>' -Message 'Markdown escaping failed'
+    Assert-TextContainment -Text $markdown -Expected '\<script\>' -Message 'Markdown escaping failed'
+    Assert-TextContainment -Text $markdown -Expected '\|' -Message 'Markdown table escaping failed'
+    Write-Information -InformationAction Continue 'Passed: escapes HTML and Markdown per context'
     $passed++
 
     # -----------------------------------------------------------------
@@ -755,7 +762,7 @@ try {
     Test-CrowSelfContainedHtml -Html $html -Errors $selfContainedErrors
     Assert-Condition ($selfContainedErrors.Count -eq 0) `
         "The rendered report should pass the self-contained check: $($selfContainedErrors -join '; ')"
-    Write-Host 'Passed: self-contained check rejects inline handlers and unsafe links'
+    Write-Information -InformationAction Continue 'Passed: self-contained check rejects inline handlers and unsafe links'
     $passed++
 
     # -----------------------------------------------------------------
@@ -797,7 +804,7 @@ try {
             -AssetName $assetCase.AssetName -AssetContent $assetCase.Content
         Assert-Condition ($result.ExitCode -ne 0) `
             "Bundled asset '$($assetCase.AssetName)' was allowed to close its containing element."
-        Assert-Contains -Text $result.Output -Expected $assetCase.ExpectedMessage `
+        Assert-TextContainment -Text $result.Output -Expected $assetCase.ExpectedMessage `
             -Message "Bundled asset '$($assetCase.AssetName)' failed for the wrong reason"
         Assert-Condition (-not (Test-Path -LiteralPath $result.MarkdownPath)) `
             "Bundled asset '$($assetCase.AssetName)' left partial Markdown output."
@@ -814,7 +821,7 @@ try {
         'The benign bundled JavaScript case did not publish Markdown output.'
     Assert-Condition (Test-Path -LiteralPath $result.HtmlPath) `
         'The benign bundled JavaScript case did not publish HTML output.'
-    Write-Host 'Passed: bundled CSS and JavaScript cannot close their containing raw-text elements'
+    Write-Information -InformationAction Continue 'Passed: bundled CSS and JavaScript cannot close their containing raw-text elements'
     $passed++
 
     # -----------------------------------------------------------------
@@ -905,22 +912,22 @@ try {
     # 11. Malicious rendered SVG is rejected in every active context
     # -----------------------------------------------------------------
     Invoke-FailureCase -Name 'malicious-svg' -StubMode 'malicious' `
-        -ExpectedMessage 'contains a script element' -Mutate { param($data) }
+        -ExpectedMessage 'contains a script element' -Mutate {}
 
     Invoke-FailureCase -Name 'malicious-svg-data-url' -StubMode 'malicious-data-url' `
-        -ExpectedMessage 'data: URL' -Mutate { param($data) }
+        -ExpectedMessage 'data: URL' -Mutate {}
 
     Invoke-FailureCase -Name 'malicious-svg-javascript-url' -StubMode 'malicious-javascript-url' `
-        -ExpectedMessage 'javascript: URL' -Mutate { param($data) }
+        -ExpectedMessage 'javascript: URL' -Mutate {}
 
     Invoke-FailureCase -Name 'malicious-svg-event-attribute' -StubMode 'malicious-event-attribute' `
-        -ExpectedMessage 'event handler attribute' -Mutate { param($data) }
+        -ExpectedMessage 'event handler attribute' -Mutate {}
 
     # -----------------------------------------------------------------
     # 12. Failing renderer process is reported, not silently ignored
     # -----------------------------------------------------------------
     Invoke-FailureCase -Name 'failing-cli' -StubMode 'failing' `
-        -ExpectedMessage 'Mermaid rendering failed' -Mutate { param($data) }
+        -ExpectedMessage 'Mermaid rendering failed' -Mutate {}
 
     # -----------------------------------------------------------------
     # 13. Unavailable Mermaid CLI: actionable error, no partial output
@@ -930,10 +937,10 @@ try {
     $missingCliPath = Join-Path $directory 'not-installed-mmdc'
     $result = Invoke-Renderer -Directory $directory -OverrideCliPath $missingCliPath
     Assert-Condition ($result.ExitCode -ne 0) 'A missing Mermaid CLI should fail the render.'
-    Assert-Contains -Text $result.Output -Expected 'does not exist' `
+    Assert-TextContainment -Text $result.Output -Expected 'does not exist' `
         -Message 'The missing Mermaid CLI error is not actionable'
-    Assert-NoOutputFiles -Result $result -Name 'missing-cli'
-    Write-Host 'Passed: missing Mermaid CLI fails with an actionable error and no partial output'
+    Assert-NoOutputFile -Result $result -Name 'missing-cli'
+    Write-Information -InformationAction Continue 'Passed: missing Mermaid CLI fails with an actionable error and no partial output'
     $passed++
 
     # -----------------------------------------------------------------
@@ -954,10 +961,10 @@ try {
         "PATH discovery should find the mmdc executable beside the mmdc.ps1 shim. Output: $($result.Output)"
     Assert-Condition (Test-Path -LiteralPath $result.HtmlPath) `
         'PATH discovery produced no HTML output.'
-    Assert-Contains -Text ([System.IO.File]::ReadAllText($result.HtmlPath)) -Expected '<svg' `
+    Assert-TextContainment -Text ([System.IO.File]::ReadAllText($result.HtmlPath)) -Expected '<svg' `
         -Message 'PATH discovery rendered no diagram'
     Assert-Condition ($env:PATH -eq $previousPathValue) 'The test harness did not restore PATH.'
-    Write-Host 'Passed: PATH discovery selects the mmdc executable, not the PowerShell shim'
+    Write-Information -InformationAction Continue 'Passed: PATH discovery selects the mmdc executable, not the PowerShell shim'
     $passed++
 
     # -----------------------------------------------------------------
@@ -987,7 +994,7 @@ try {
         Assert-Condition ($mermaidErrors.Count -gt 0) `
             "A forbidden Mermaid construct was accepted: $forbidden"
     }
-    Write-Host 'Passed: Mermaid checks allow label text and reject directives, bindings, and URLs'
+    Write-Information -InformationAction Continue 'Passed: Mermaid checks allow label text and reject directives, bindings, and URLs'
     $passed++
 
     # -----------------------------------------------------------------
@@ -1028,9 +1035,9 @@ try {
     $mermaidErrors = New-Object 'System.Collections.Generic.List[string]'
     Test-CrowMermaidSource -Path 'diagram' -Errors $mermaidErrors `
         -Source "classDiagram`n  class Shape`n  <<interface: fee>> Shape"
-    Assert-Contains -Text ($mermaidErrors -join '; ') -Expected 'Mermaid UML annotations such as' `
+    Assert-TextContainment -Text ($mermaidErrors -join '; ') -Expected 'Mermaid UML annotations such as' `
         -Message 'The raw-HTML rejection does not explain the accepted annotation grammar'
-    Write-Host 'Passed: Mermaid UML annotations are accepted while raw HTML is still rejected'
+    Write-Information -InformationAction Continue 'Passed: Mermaid UML annotations are accepted while raw HTML is still rejected'
     $passed++
 
     # -----------------------------------------------------------------
@@ -1051,12 +1058,12 @@ try {
     $markdown = [System.IO.File]::ReadAllText($result.MarkdownPath)
     $html = [System.IO.File]::ReadAllText($result.HtmlPath)
     foreach ($label in $allowedLabels) {
-        Assert-Contains -Text $markdown -Expected $label `
+        Assert-TextContainment -Text $markdown -Expected $label `
             -Message 'The Markdown report lost the diagram source'
-        Assert-Contains -Text $html -Expected "<tspan class=`"text-inner-tspan`">$label</tspan>" `
+        Assert-TextContainment -Text $html -Expected "<tspan class=`"text-inner-tspan`">$label</tspan>" `
             -Message 'The rendered SVG lost a diagram label'
     }
-    Write-Host 'Passed: diagrams with directive-like label text render end to end'
+    Write-Information -InformationAction Continue 'Passed: diagrams with directive-like label text render end to end'
     $passed++
 
     # -----------------------------------------------------------------
@@ -1079,12 +1086,12 @@ try {
     $html = [System.IO.File]::ReadAllText($result.HtmlPath)
     foreach ($annotation in @('<<interface>>', '<<abstract>>', '<<enumeration>>',
             '<<fork>>', '<<join>>', '<<choice>>')) {
-        Assert-Contains -Text $markdown -Expected $annotation `
+        Assert-TextContainment -Text $markdown -Expected $annotation `
             -Message 'The Markdown report lost a UML annotation from the diagram source'
     }
     Assert-Condition ((@([regex]::Matches($html, '<svg')).Count) -eq 2) `
         'Both annotated diagrams should be inlined as SVG.'
-    Write-Host 'Passed: classDiagram and stateDiagram annotations render end to end'
+    Write-Information -InformationAction Continue 'Passed: classDiagram and stateDiagram annotations render end to end'
     $passed++
 
     # -----------------------------------------------------------------
@@ -1140,7 +1147,7 @@ try {
         Assert-Condition ($svgErrors.Count -gt 0) `
             "An active SVG construct was accepted: $activeSvg"
     }
-    Write-Host 'Passed: rendered-SVG checks reject active markup and allow inert label text'
+    Write-Information -InformationAction Continue 'Passed: rendered-SVG checks reject active markup and allow inert label text'
     $passed++
 
     # -----------------------------------------------------------------
@@ -1162,7 +1169,7 @@ try {
         -Errors $markdownErrors
     Assert-Condition ($markdownErrors.Count -gt 0) `
         'An unresolved placeholder should be reported by the rendered-Markdown check.'
-    Write-Host 'Passed: template expansion is single-pass and reports unresolved placeholders'
+    Write-Information -InformationAction Continue 'Passed: template expansion is single-pass and reports unresolved placeholders'
     $passed++
 
     # -----------------------------------------------------------------
@@ -1176,7 +1183,7 @@ try {
     $linkErrors = New-Object 'System.Collections.Generic.List[string]'
     Test-CrowRenderedMarkdown -Markdown '[x](javascript:alert(1))' -Errors $linkErrors
     Assert-Condition ($linkErrors.Count -gt 0) 'An unsafe Markdown link was accepted.'
-    Write-Host 'Passed: rendered-output checks reject unsafe link schemes'
+    Write-Information -InformationAction Continue 'Passed: rendered-output checks reject unsafe link schemes'
     $passed++
 
     # -----------------------------------------------------------------
@@ -1201,10 +1208,10 @@ try {
     }
 
     # Unchanged data passes, and the run reports that a ledger comparison ran.
-    $result = Invoke-Validator -DataPath (Save-LedgerCase -Name 'unchanged' -Mutate { param($data) }) `
+    $result = Invoke-Validator -DataPath (Save-LedgerCase -Name 'unchanged' -Mutate {}) `
         -PreviousDataPath $previousPath
     Assert-Condition ($result.ExitCode -eq 0) "An unchanged ledger comparison failed. Output: $($result.Output)"
-    Assert-Contains -Text $result.Output -Expected 'accepted ledger risk(s)' `
+    Assert-TextContainment -Text $result.Output -Expected 'accepted ledger risk(s)' `
         -Message 'The validator did not report the ledger comparison'
 
     # Expected evolution: a new rule is added and an active rule is retired.
@@ -1245,7 +1252,7 @@ try {
     }
     $result = Invoke-Validator -DataPath $deletedPath -PreviousDataPath $previousPath
     Assert-Condition ($result.ExitCode -ne 0) 'Deleting a previously recorded rule should fail.'
-    Assert-Contains -Text $result.Output -Expected 'Identifiers are permanent' `
+    Assert-TextContainment -Text $result.Output -Expected 'Identifiers are permanent' `
         -Message 'The deleted-identifier failure is not actionable'
 
     # A retired identifier may not silently reactivate.
@@ -1256,7 +1263,7 @@ try {
     }
     $result = Invoke-Validator -DataPath $reactivatedPath -PreviousDataPath $previousPath
     Assert-Condition ($result.ExitCode -ne 0) 'Reactivating a retired identifier should fail by default.'
-    Assert-Contains -Text $result.Output -Expected '-AllowRetiredRuleReactivation' `
+    Assert-TextContainment -Text $result.Output -Expected '-AllowRetiredRuleReactivation' `
         -Message 'The reactivation failure does not name the override'
 
     # The override is explicit and reports the accepted risk.
@@ -1264,14 +1271,14 @@ try {
         -AllowRetiredRuleReactivation
     Assert-Condition ($result.ExitCode -eq 0) `
         "The explicit reactivation override should pass. Output: $($result.Output)"
-    Assert-Contains -Text $result.Output -Expected 'Accepted risk' `
+    Assert-TextContainment -Text $result.Output -Expected 'Accepted risk' `
         -Message 'The reactivation override did not report its risk'
 
     # The override is meaningless, and rejected, without a ledger to compare to.
     $result = Invoke-Validator -DataPath $reactivatedPath -AllowRetiredRuleReactivation
     Assert-Condition ($result.ExitCode -ne 0) `
         'The reactivation override without -PreviousDataFile should fail.'
-    Assert-Contains -Text $result.Output -Expected 'Supply -PreviousDataFile' `
+    Assert-TextContainment -Text $result.Output -Expected 'Supply -PreviousDataFile' `
         -Message 'The misused override failure is not actionable'
 
     # A retired number may not be reused for a different rule.
@@ -1281,16 +1288,16 @@ try {
     }
     $result = Invoke-Validator -DataPath $reusedPath -PreviousDataPath $previousPath
     Assert-Condition ($result.ExitCode -ne 0) 'Reusing a retired number should fail.'
-    Assert-Contains -Text $result.Output -Expected 'never reused' `
+    Assert-TextContainment -Text $result.Output -Expected 'never reused' `
         -Message 'The reused-number failure is not actionable'
 
     # A missing ledger file is reported, not ignored.
     $result = Invoke-Validator -DataPath $evolvedPath `
         -PreviousDataPath (Join-Path $ledgerRoot 'not-present.json')
     Assert-Condition ($result.ExitCode -ne 0) 'A missing previous data file should fail.'
-    Assert-Contains -Text $result.Output -Expected 'not found' `
+    Assert-TextContainment -Text $result.Output -Expected 'not found' `
         -Message 'The missing ledger failure is not actionable'
-    Write-Host 'Passed: identifier ledger comparison fails closed and supports an explicit override'
+    Write-Information -InformationAction Continue 'Passed: identifier ledger comparison fails closed and supports an explicit override'
     $passed++
 
     # -----------------------------------------------------------------
@@ -1462,7 +1469,7 @@ try {
                 }).Count -eq 1) `
             "The markup after the raw-text end tag was swallowed: $($rawTextCase.Markup)"
         foreach ($textToken in @($rawTokens | Where-Object { $_.Kind -eq 'text' })) {
-            Assert-NotContains -Text $textToken.Text -Unexpected '<' `
+            Assert-NoTextContainment -Text $textToken.Text -Unexpected '<' `
                 -Message "Raw-text content kept live markup: $($rawTextCase.Markup)"
         }
     }
@@ -1523,10 +1530,10 @@ try {
         Test-CrowSelfContainedHtml -Html $case.Html -Errors $htmlErrors
         Assert-Condition ($htmlErrors.Count -gt 0) `
             "Markup smuggled past the HTML tokenizer was accepted: $($case.Html)"
-        Assert-Contains -Text ($htmlErrors -join '; ') -Expected $case.Expected `
+        Assert-TextContainment -Text ($htmlErrors -join '; ') -Expected $case.Expected `
             -Message 'The smuggling failure is not specific'
     }
-    Write-Host 'Passed: tokenizer rejects comment, unquoted-value, re-quoting, tag-name-scan, solidus, and raw-text end-tag smuggling'
+    Write-Information -InformationAction Continue 'Passed: tokenizer rejects comment, unquoted-value, re-quoting, tag-name-scan, solidus, and raw-text end-tag smuggling'
     $passed++
 
     # -----------------------------------------------------------------
@@ -1534,49 +1541,49 @@ try {
     # -----------------------------------------------------------------
     Invoke-FailureCase -Name 'malicious-svg-comment-terminator' `
         -StubMode 'malicious-comment-terminator' `
-        -ExpectedMessage 'contains a script element' -Mutate { param($data) }
+        -ExpectedMessage 'contains a script element' -Mutate {}
 
     Invoke-FailureCase -Name 'malicious-svg-comment-body' `
         -StubMode 'malicious-comment-body' `
-        -ExpectedMessage 'could not be parsed' -Mutate { param($data) }
+        -ExpectedMessage 'could not be parsed' -Mutate {}
 
     Invoke-FailureCase -Name 'malicious-svg-unquoted-value' `
         -StubMode 'malicious-unquoted-value' `
-        -ExpectedMessage 'contains a script element' -Mutate { param($data) }
+        -ExpectedMessage 'contains a script element' -Mutate {}
 
     Invoke-FailureCase -Name 'malicious-svg-unquoted-requote' `
         -StubMode 'malicious-unquoted-requote' `
-        -ExpectedMessage 'contains a script element' -Mutate { param($data) }
+        -ExpectedMessage 'contains a script element' -Mutate {}
 
     Invoke-FailureCase -Name 'malicious-svg-unquoted-requote-handler' `
         -StubMode 'malicious-unquoted-requote-handler' `
-        -ExpectedMessage 'event handler attribute' -Mutate { param($data) }
+        -ExpectedMessage 'event handler attribute' -Mutate {}
 
     Invoke-FailureCase -Name 'malicious-svg-solidus-style' `
         -StubMode 'malicious-solidus-style' `
-        -ExpectedMessage 'CSS import' -Mutate { param($data) }
+        -ExpectedMessage 'CSS import' -Mutate {}
 
     Invoke-FailureCase -Name 'malicious-svg-solidus-script' `
         -StubMode 'malicious-solidus-script' `
-        -ExpectedMessage 'contains a script element' -Mutate { param($data) }
+        -ExpectedMessage 'contains a script element' -Mutate {}
 
     # A browser-valid raw-text end tag ends the raw text, so the markup that
     # follows it is checked as live markup and the run produces no document.
     Invoke-FailureCase -Name 'malicious-svg-end-tag-solidus-style' `
         -StubMode 'malicious-end-tag-solidus-style' `
-        -ExpectedMessage 'contains a script element' -Mutate { param($data) }
+        -ExpectedMessage 'contains a script element' -Mutate {}
 
     Invoke-FailureCase -Name 'malicious-svg-end-tag-attribute-style' `
         -StubMode 'malicious-end-tag-attribute-style' `
-        -ExpectedMessage 'contains an image element' -Mutate { param($data) }
+        -ExpectedMessage 'contains an image element' -Mutate {}
 
     Invoke-FailureCase -Name 'malicious-svg-end-tag-solidus-script' `
         -StubMode 'malicious-end-tag-solidus-script' `
-        -ExpectedMessage 'event handler attribute' -Mutate { param($data) }
+        -ExpectedMessage 'event handler attribute' -Mutate {}
 
     Invoke-FailureCase -Name 'malicious-svg-end-tag-attribute-script' `
         -StubMode 'malicious-end-tag-attribute-script' `
-        -ExpectedMessage 'contains a script element' -Mutate { param($data) }
+        -ExpectedMessage 'contains a script element' -Mutate {}
 
     # -----------------------------------------------------------------
     # 13k. HTML backstop: exactly one inline script, and no false positives
@@ -1623,22 +1630,22 @@ try {
         $htmlErrors = New-Object 'System.Collections.Generic.List[string]'
         Test-CrowSelfContainedHtml -Html $case.Html -Errors $htmlErrors
         Assert-Condition ($htmlErrors.Count -gt 0) "An unsafe report document was accepted: $($case.Html)"
-        Assert-Contains -Text ($htmlErrors -join '; ') -Expected $case.Expected `
+        Assert-TextContainment -Text ($htmlErrors -join '; ') -Expected $case.Expected `
             -Message 'The self-contained failure is not specific'
     }
 
     $htmlErrors = New-Object 'System.Collections.Generic.List[string]'
     Test-CrowSelfContainedHtml -Html (New-ProbeHtml -Body '<script defer>var x = 1;</script>' -Script '') `
         -Errors $htmlErrors
-    Assert-Contains -Text ($htmlErrors -join '; ') -Expected 'carries attributes' `
+    Assert-TextContainment -Text ($htmlErrors -join '; ') -Expected 'carries attributes' `
         -Message 'A script element with attributes was accepted'
 
     $htmlErrors = New-Object 'System.Collections.Generic.List[string]'
     Test-CrowSelfContainedHtml -Html (New-ProbeHtml -Script 'var total = 2;') `
         -Errors $htmlErrors -ExpectedInlineScript 'var total = 1;'
-    Assert-Contains -Text ($htmlErrors -join '; ') -Expected 'bundled report script' `
+    Assert-TextContainment -Text ($htmlErrors -join '; ') -Expected 'bundled report script' `
         -Message 'A replaced inline script body was accepted'
-    Write-Host 'Passed: HTML backstop enforces one inline script and ignores visible prose'
+    Write-Information -InformationAction Continue 'Passed: HTML backstop enforces one inline script and ignores visible prose'
     $passed++
 
     # -----------------------------------------------------------------
@@ -1662,7 +1669,7 @@ try {
         Assert-Condition ($markdownErrors.Count -gt 0) `
             "An unsafe Markdown link was accepted: $unsafeMarkdown"
     }
-    Write-Host 'Passed: Markdown link checks ignore escaped prose and reject real unsafe links'
+    Write-Information -InformationAction Continue 'Passed: Markdown link checks ignore escaped prose and reject real unsafe links'
     $passed++
 
     # -----------------------------------------------------------------
@@ -1700,13 +1707,13 @@ try {
     $markdown = [System.IO.File]::ReadAllText($result.MarkdownPath)
     $html = [System.IO.File]::ReadAllText($result.HtmlPath)
     foreach ($expected in @('src=', 'url(theme.png)', 'integrity = checked', 'url(x)')) {
-        Assert-Contains -Text $html -Expected $expected -Message 'The HTML report lost benign text'
+        Assert-TextContainment -Text $html -Expected $expected -Message 'The HTML report lost benign text'
     }
-    Assert-Contains -Text $markdown -Expected '\[fee\](applies)' `
+    Assert-TextContainment -Text $markdown -Expected '\[fee\](applies)' `
         -Message 'The Markdown report lost the escaped literal link'
-    Assert-Contains -Text $markdown -Expected 'url(theme.png)' `
+    Assert-TextContainment -Text $markdown -Expected 'url(theme.png)' `
         -Message 'The Markdown report lost benign text'
-    Write-Host 'Passed: benign report text renders instead of tripping the security checks'
+    Write-Information -InformationAction Continue 'Passed: benign report text renders instead of tripping the security checks'
     $passed++
 
     # -----------------------------------------------------------------
@@ -1789,9 +1796,9 @@ try {
             'A restored publication left staging or backup files behind.'
     }
     else {
-        Write-Host 'Note: the mid-publication restore case needs Windows file-sharing semantics and was skipped.'
+        Write-Information -InformationAction Continue 'Note: the mid-publication restore case needs Windows file-sharing semantics and was skipped.'
     }
-    Write-Host 'Passed: both documents are published together or not at all'
+    Write-Information -InformationAction Continue 'Passed: both documents are published together or not at all'
     $passed++
 
     # -----------------------------------------------------------------
@@ -1859,7 +1866,7 @@ try {
     }
     Assert-Condition (& $businessRulesModule { $null -eq (Get-Variable 'CrowTestMoveCount' -Scope Script -ErrorAction SilentlyContinue) }) `
         'The test harness left its injected failure state in the module.'
-    Write-Host 'Passed: a move that fails after a delete restores every attempted document'
+    Write-Information -InformationAction Continue 'Passed: a move that fails after a delete restores every attempted document'
     $passed++
 
     # -----------------------------------------------------------------
@@ -1911,7 +1918,7 @@ try {
         Assert-Condition $publishFailed 'An injected move failure should fail the publication.'
         Assert-Condition (@($publishWarnings).Count -eq 1) `
             "An unrestorable document should warn exactly once: $(@($publishWarnings) -join '; ')"
-        Assert-Contains -Text ([string]@($publishWarnings)[0]) -Expected 'is kept at' `
+        Assert-TextContainment -Text ([string]@($publishWarnings)[0]) -Expected 'is kept at' `
             -Message 'The warning does not say where the previous document was kept'
         $keptBackups = @(Get-ChildItem -LiteralPath $keepDirectory -File |
                 Where-Object { $_.Name -like '*.bak' })
@@ -1929,7 +1936,7 @@ try {
         Import-Module $modulePath -Force
         $businessRulesModule = Get-Module 'CrowBusinessRules'
     }
-    Write-Host 'Passed: an unrestorable document keeps its backup and reports where it is'
+    Write-Information -InformationAction Continue 'Passed: an unrestorable document keeps its backup and reports where it is'
     $passed++
 
     # -----------------------------------------------------------------
@@ -1954,9 +1961,9 @@ try {
     $result = Invoke-Renderer -Directory $directory `
         -PreviousDataPath (Join-Path $directory 'previous-business-rules-data.json')
     Assert-Condition ($result.ExitCode -ne 0) 'The renderer accepted a deleted rule identifier.'
-    Assert-Contains -Text $result.Output -Expected 'Identifiers are permanent' `
+    Assert-TextContainment -Text $result.Output -Expected 'Identifiers are permanent' `
         -Message 'The render-time ledger failure is not actionable'
-    Assert-NoOutputFiles -Result $result -Name 'render-ledger-deleted'
+    Assert-NoOutputFile -Result $result -Name 'render-ledger-deleted'
 
     $directory = New-CaseDirectory 'render-ledger-reactivated'
     $previousRenderPath = Join-Path $directory 'previous-business-rules-data.json'
@@ -1967,15 +1974,15 @@ try {
     Save-DataFile -Directory $directory -Data $reactivatedData | Out-Null
     $result = Invoke-Renderer -Directory $directory -PreviousDataPath $previousRenderPath
     Assert-Condition ($result.ExitCode -ne 0) 'The renderer reactivated a retired identifier silently.'
-    Assert-Contains -Text $result.Output -Expected '-AllowRetiredRuleReactivation' `
+    Assert-TextContainment -Text $result.Output -Expected '-AllowRetiredRuleReactivation' `
         -Message 'The render-time reactivation failure does not name the override'
-    Assert-NoOutputFiles -Result $result -Name 'render-ledger-reactivated'
+    Assert-NoOutputFile -Result $result -Name 'render-ledger-reactivated'
 
     $result = Invoke-Renderer -Directory $directory -PreviousDataPath $previousRenderPath `
         -AllowRetiredRuleReactivation
     Assert-Condition ($result.ExitCode -eq 0) `
         "The explicit render-time override should render. Output: $($result.Output)"
-    Assert-Contains -Text $result.Output -Expected 'Accepted risk' `
+    Assert-TextContainment -Text $result.Output -Expected 'Accepted risk' `
         -Message 'The render-time override did not report its risk'
 
     $directory = New-CaseDirectory 'render-ledger-misused-override'
@@ -1983,19 +1990,19 @@ try {
     $result = Invoke-Renderer -Directory $directory -AllowRetiredRuleReactivation
     Assert-Condition ($result.ExitCode -ne 0) `
         'The renderer accepted the override without a ledger to compare to.'
-    Assert-Contains -Text $result.Output -Expected 'Supply -PreviousDataFile' `
+    Assert-TextContainment -Text $result.Output -Expected 'Supply -PreviousDataFile' `
         -Message 'The misused render-time override failure is not actionable'
-    Assert-NoOutputFiles -Result $result -Name 'render-ledger-misused-override'
+    Assert-NoOutputFile -Result $result -Name 'render-ledger-misused-override'
 
     $directory = New-CaseDirectory 'render-ledger-missing'
     Save-DataFile -Directory $directory -Data (New-BaseData) | Out-Null
     $result = Invoke-Renderer -Directory $directory `
         -PreviousDataPath (Join-Path $directory 'not-present.json')
     Assert-Condition ($result.ExitCode -ne 0) 'A missing ledger file should fail the render.'
-    Assert-Contains -Text $result.Output -Expected 'not found' `
+    Assert-TextContainment -Text $result.Output -Expected 'not found' `
         -Message 'The missing render-time ledger failure is not actionable'
-    Assert-NoOutputFiles -Result $result -Name 'render-ledger-missing'
-    Write-Host 'Passed: render-time ledger enforcement fails closed and supports the explicit override'
+    Assert-NoOutputFile -Result $result -Name 'render-ledger-missing'
+    Write-Information -InformationAction Continue 'Passed: render-time ledger enforcement fails closed and supports the explicit override'
     $passed++
 
     # -----------------------------------------------------------------
@@ -2022,7 +2029,7 @@ try {
             '-PreviousDataFile is required',
             'Export-PreviousBusinessRuleData.ps1',
             'No output files were written')) {
-        Assert-Contains -Text $result.Output -Expected $expected `
+        Assert-TextContainment -Text $result.Output -Expected $expected `
             -Message 'The refused regeneration is not actionable'
     }
     Assert-Condition ([System.IO.File]::ReadAllText($result.MarkdownPath) -eq $existingMarkdown) `
@@ -2047,12 +2054,12 @@ try {
         $result = Invoke-Renderer -Directory $directory
         Assert-Condition ($result.ExitCode -ne 0) `
             "An existing $orphan should make -PreviousDataFile mandatory."
-        Assert-Contains -Text $result.Output -Expected 'Export-PreviousBusinessRuleData.ps1' `
+        Assert-TextContainment -Text $result.Output -Expected 'Export-PreviousBusinessRuleData.ps1' `
             -Message 'The refused regeneration does not name the exporter'
         Assert-Condition ([System.IO.File]::ReadAllText((Join-Path $directory $orphan)) -eq 'stale') `
             "A refused regeneration changed the existing $orphan."
     }
-    Write-Host 'Passed: a regeneration cannot skip the identifier ledger'
+    Write-Information -InformationAction Continue 'Passed: a regeneration cannot skip the identifier ledger'
     $passed++
 
     # -----------------------------------------------------------------
@@ -2061,20 +2068,22 @@ try {
     # -----------------------------------------------------------------
     foreach ($helpedScript in @($validatorPath, $rendererPath)) {
         $helpText = [System.IO.File]::ReadAllText($helpedScript)
-        Assert-Contains -Text $helpText -Expected 'Export-PreviousBusinessRuleData.ps1' `
+        Assert-TextContainment -Text $helpText -Expected 'Export-PreviousBusinessRuleData.ps1' `
             -Message "$(Split-Path -Leaf $helpedScript) does not point at the byte-safe exporter"
         Assert-Condition (-not [regex]::IsMatch($helpText, 'git\s+show[^\r\n]*>')) `
             ("$(Split-Path -Leaf $helpedScript) still documents 'git show ... >' redirection, " +
             'which rewrites the ledger as UTF-16 in Windows PowerShell 5.1.')
     }
-    Write-Host 'Passed: bundled help documents the byte-safe ledger exporter'
+    Write-Information -InformationAction Continue 'Passed: bundled help documents the byte-safe ledger exporter'
     $passed++
 
     # -----------------------------------------------------------------
     # 13q. Ledger extraction preserves the committed bytes
     # -----------------------------------------------------------------
     $directory = New-CaseDirectory 'ledger-extraction'
-    $committedJson = '{"schema_version":"1.0","note":"Frais — créés à Montréal 政策"}'
+    $unicodeNote = 'Frais ' + [char]0x2014 + ' cr' + [char]0x00E9 + [char]0x00E9 +
+        's ' + [char]0x00E0 + ' Montr' + [char]0x00E9 + 'al ' + [char]0x653F + [char]0x7B56
+    $committedJson = '{"schema_version":"1.0","note":"' + $unicodeNote + '"}'
     $stubGitPath = New-StubGit -Directory $directory -Payload $committedJson
     $destinationPath = Join-Path $directory 'previous-business-rules-data.json'
     $result = Invoke-Exporter -Destination $destinationPath -GitPath $stubGitPath
@@ -2087,7 +2096,7 @@ try {
         Assert-Condition ($extractedBytes[$byteIndex] -eq $expectedBytes[$byteIndex]) `
             "Ledger extraction changed byte $byteIndex of the committed data file."
     }
-    Assert-Contains -Text ([System.IO.File]::ReadAllText($destinationPath)) -Expected 'Frais — créés à Montréal 政策' `
+    Assert-TextContainment -Text ([System.IO.File]::ReadAllText($destinationPath)) -Expected $unicodeNote `
         -Message 'Ledger extraction lost non-ASCII content'
 
     $directory = New-CaseDirectory 'ledger-extraction-failure'
@@ -2097,7 +2106,7 @@ try {
     Assert-Condition ($result.ExitCode -ne 0) 'A failing git extraction should fail the step.'
     Assert-Condition (-not (Test-Path -LiteralPath $destinationPath)) `
         'A failed extraction wrote a destination file.'
-    Assert-Contains -Text $result.Output -Expected 'exit code 3' `
+    Assert-TextContainment -Text $result.Output -Expected 'exit code 3' `
         -Message 'The extraction failure is not actionable'
 
     $directory = New-CaseDirectory 'ledger-extraction-not-json'
@@ -2114,9 +2123,9 @@ try {
     $result = Invoke-Exporter -Destination (Join-Path $directory 'previous.json') `
         -GitPath (Join-Path $directory 'not-installed-git')
     Assert-Condition ($result.ExitCode -ne 0) 'A missing git executable should fail the step.'
-    Assert-Contains -Text $result.Output -Expected 'does not exist' `
+    Assert-TextContainment -Text $result.Output -Expected 'does not exist' `
         -Message 'The missing git error is not actionable'
-    Write-Host 'Passed: ledger extraction preserves committed bytes and fails closed'
+    Write-Information -InformationAction Continue 'Passed: ledger extraction preserves committed bytes and fails closed'
     $passed++
 
     # -----------------------------------------------------------------
@@ -2134,7 +2143,7 @@ try {
     }
     Assert-Condition ($validatorExit -eq 0) `
         "The bundled example data failed validation. Output: $validatorOutput"
-    Write-Host 'Passed: bundled example data passes the standalone validator'
+    Write-Information -InformationAction Continue 'Passed: bundled example data passes the standalone validator'
     $passed++
 
     # -----------------------------------------------------------------
@@ -2223,10 +2232,10 @@ try {
         Assert-Condition ($pattern.Path -eq $pattern.Expected) `
             "Schema and validator disagree on the $($pattern.Name) pattern."
     }
-    Write-Host 'Passed: schema and authoritative validator do not drift'
+    Write-Information -InformationAction Continue 'Passed: schema and authoritative validator do not drift'
     $passed++
 
-    Write-Host "Crow business-rule tests passed: $passed case(s)."
+    Write-Information -InformationAction Continue "Crow business-rule tests passed: $passed case(s)."
 }
 catch {
     Write-Error $_.Exception.Message -ErrorAction Continue

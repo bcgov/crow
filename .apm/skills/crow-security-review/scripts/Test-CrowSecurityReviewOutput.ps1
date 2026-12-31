@@ -547,7 +547,7 @@ if ($errors.Count -eq 0) {
 foreach ($errorMessage in $errors) {
     Write-Error $errorMessage
 }
-Write-Host "Crow security review validation: $($errors.Count) error(s)."
+Write-Information -InformationAction Continue "Crow security review validation: $($errors.Count) error(s)."
 if ($errors.Count -gt 0) {
     exit 1
 }

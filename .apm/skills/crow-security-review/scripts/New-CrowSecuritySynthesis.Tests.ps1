@@ -26,7 +26,7 @@ function Write-Json {
         $utf8)
 }
 
-function Assert-CommandFails {
+function Assert-CommandFailure {
     param(
         [string]$Name,
         [string]$Script,
@@ -48,7 +48,7 @@ function Assert-CommandFails {
 
 try {
     [System.IO.Directory]::CreateDirectory($tempRoot) | Out-Null
-    $input = [ordered]@{
+    $testData = [ordered]@{
         schemaVersion = '1.1'
         serviceName = 'sample'
         sourceRevision = '0123456789abcdef'
@@ -138,7 +138,7 @@ try {
             }
         )
     }
-    Write-Json $inputPath $input
+    Write-Json $inputPath $testData
     & $synthesisScript -InputPath $inputPath -OutputPath $outputPath | Out-Null
     $result = [System.IO.File]::ReadAllText($outputPath) | ConvertFrom-Json
 
@@ -166,19 +166,19 @@ try {
     if ($result.chains[0].edges[0].evidenceRefs[0] -notin @($result.evidence.id)) {
         throw 'A chain evidence reference could not be resolved from synthesis evidence.'
     }
-    $savedEvidenceIds = $input.evidence
-    $input.evidence += [ordered]@{
+    $savedEvidenceIds = $testData.evidence
+    $testData.evidence += [ordered]@{
         id = 'EV|002'
         path = 'src/other.cs'
         startLine = 20
         endLine = 20
         summary = 'Synthetic unreferenced evidence.'
     }
-    Write-Json $inputPath $input
-    Assert-CommandFails 'all v1.1 evidence IDs must be table safe' $synthesisScript @(
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'all v1.1 evidence IDs must be table safe' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
-    $input.evidence = $savedEvidenceIds
+    $testData.evidence = $savedEvidenceIds
 
     if ($result.stride.Count -ne 1 -or
         $result.stride[0].component -ne 'API boundary' -or
@@ -189,15 +189,15 @@ try {
         throw 'Validated STRIDE rows were not preserved in the synthesis.'
     }
 
-    $input.schemaVersion = '1.0'
-    Write-Json $inputPath $input
-    Assert-CommandFails 'schemaVersion 1.0 must not include structured STRIDE input' $synthesisScript @(
+    $testData.schemaVersion = '1.0'
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'schemaVersion 1.0 must not include structured STRIDE input' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
-    $input.schemaVersion = '1.1'
+    $testData.schemaVersion = '1.1'
 
     $legacyInput = [ordered]@{}
-    foreach ($property in $input.GetEnumerator()) {
+    foreach ($property in $testData.GetEnumerator()) {
         if ($property.Key -cne 'stride') {
             $legacyInput[$property.Key] = $property.Value
         }
@@ -210,7 +210,7 @@ try {
         $null -ne $legacyResult.PSObject.Properties['stride']) {
         throw 'Legacy synthesis schemaVersion 1.0 did not retain its compatible output shape.'
     }
-    Write-Json $inputPath $input
+    Write-Json $inputPath $testData
     & $synthesisScript -InputPath $inputPath -OutputPath $outputPath | Out-Null
     $result = [System.IO.File]::ReadAllText($outputPath) | ConvertFrom-Json
 
@@ -284,7 +284,7 @@ SEC-002
         endLine = 12
     })
     Write-Json $outputPath $incompleteEvidenceSynthesis
-    Assert-CommandFails 'security review output requires complete evidence records' $reportValidator @(
+    Assert-CommandFailure 'security review output requires complete evidence records' $reportValidator @(
         '-ReportPath', $reportPath,
         '-SynthesisPath', $outputPath)
     Write-Json $outputPath $result
@@ -314,7 +314,7 @@ SEC-002
     }
     Write-Json $outputPath $legacySynthesis
     [System.IO.File]::WriteAllText($reportPath, $report, $utf8)
-    Assert-CommandFails 'v1.0 security review must use the legacy seven-column table' $reportValidator @(
+    Assert-CommandFailure 'v1.0 security review must use the legacy seven-column table' $reportValidator @(
         '-ReportPath', $reportPath,
         '-SynthesisPath', $outputPath)
 
@@ -325,7 +325,7 @@ SEC-002
     $legacySynthesisWithStride.stride = @($result.stride)
     Write-Json $outputPath $legacySynthesisWithStride
     [System.IO.File]::WriteAllText($reportPath, $legacyReport, $utf8)
-    Assert-CommandFails 'schemaVersion 1.0 cannot contain structured STRIDE data' $reportValidator @(
+    Assert-CommandFailure 'schemaVersion 1.0 cannot contain structured STRIDE data' $reportValidator @(
         '-ReportPath', $reportPath,
         '-SynthesisPath', $outputPath)
 
@@ -338,7 +338,7 @@ SEC-002
             'Component | Spoofing | Tampering | Repudiation',
             'Component | Tampering | Spoofing | Repudiation'),
         $utf8)
-    Assert-CommandFails 'security review requires canonical STRIDE header order' $reportValidator @(
+    Assert-CommandFailure 'security review requires canonical STRIDE header order' $reportValidator @(
         '-ReportPath', $reportPath,
         '-SynthesisPath', $outputPath)
     [System.IO.File]::WriteAllText($reportPath, $report, $utf8)
@@ -373,7 +373,7 @@ SEC-002
         $reportPath,
         $report.Replace($strideMarkdownRow, ''),
         $utf8)
-    Assert-CommandFails 'security review requires every synthesized STRIDE row' $reportValidator @(
+    Assert-CommandFailure 'security review requires every synthesized STRIDE row' $reportValidator @(
         '-ReportPath', $reportPath,
         '-SynthesisPath', $outputPath)
     [System.IO.File]::WriteAllText($reportPath, $report, $utf8)
@@ -384,7 +384,7 @@ SEC-002
             $strideMarkdownRow,
             $strideMarkdownRow.Replace('| High |', '| Low |')),
         $utf8)
-    Assert-CommandFails 'security review STRIDE ratings must match synthesis' $reportValidator @(
+    Assert-CommandFailure 'security review STRIDE ratings must match synthesis' $reportValidator @(
         '-ReportPath', $reportPath,
         '-SynthesisPath', $outputPath)
     [System.IO.File]::WriteAllText($reportPath, $report, $utf8)
@@ -415,7 +415,7 @@ SEC-002
             $monorepoReportPath,
             $missingScopeFieldReport,
             $utf8)
-        Assert-CommandFails "monorepo report requires $requiredScopeField" $reportValidator @(
+        Assert-CommandFailure "monorepo report requires $requiredScopeField" $reportValidator @(
             '-ReportPath', $monorepoReportPath,
             '-SynthesisPath', $monorepoSynthesisPath)
     }
@@ -425,7 +425,7 @@ SEC-002
             'service_path: services/sample',
             'service_path: ../services/sample'),
         $utf8)
-    Assert-CommandFails 'monorepo service path must be repository-relative' $reportValidator @(
+    Assert-CommandFailure 'monorepo service path must be repository-relative' $reportValidator @(
         '-ReportPath', $monorepoReportPath,
         '-SynthesisPath', $monorepoSynthesisPath)
     [System.IO.File]::WriteAllText($monorepoReportPath, $monorepoReport, $utf8)
@@ -436,7 +436,7 @@ SEC-002
             'synthesis_artifact: docs/security-review-synthesis.json',
             'synthesis_artifact: docs/incorrect-security-synthesis.json'),
         $utf8)
-    Assert-CommandFails 'incorrect synthesis artifact path' $reportValidator @(
+    Assert-CommandFailure 'incorrect synthesis artifact path' $reportValidator @(
         '-ReportPath', $reportPath,
         '-SynthesisPath', $outputPath)
     [System.IO.File]::WriteAllText($reportPath, $report, $utf8)
@@ -446,106 +446,106 @@ SEC-002
             '| 1 | api | External | 2 | 2 | 8.5 | 1.1 | 1.25 | 11.7 |',
             '| 1 | api | External | 2 | 2 | 8.5 | 1.1 | 1.25 | 11.8 |'),
         $utf8)
-    Assert-CommandFails 'altered component priority row' $reportValidator @(
+    Assert-CommandFailure 'altered component priority row' $reportValidator @(
         '-ReportPath', $reportPath,
         '-SynthesisPath', $outputPath)
     [System.IO.File]::WriteAllText($reportPath, $report, $utf8)
 
-    $savedEvidence = $input.evidence
-    $input.evidence = @([ordered]@{ id = 'EV-001' })
-    Write-Json $inputPath $input
-    Assert-CommandFails 'evidence requires complete source details' $synthesisScript @(
+    $savedEvidence = $testData.evidence
+    $testData.evidence = @([ordered]@{ id = 'EV-001' })
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'evidence requires complete source details' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
-    $input.evidence = $savedEvidence
+    $testData.evidence = $savedEvidence
 
-    $input.evidence[0].path = '../outside.cs'
-    Write-Json $inputPath $input
-    Assert-CommandFails 'evidence path must remain repository-relative' $synthesisScript @(
+    $testData.evidence[0].path = '../outside.cs'
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'evidence path must remain repository-relative' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
-    $input.evidence[0].path = 'src/auth.cs'
+    $testData.evidence[0].path = 'src/auth.cs'
 
-    $input.evidence[0].endLine = 9
-    Write-Json $inputPath $input
-    Assert-CommandFails 'evidence line range must be ordered' $synthesisScript @(
+    $testData.evidence[0].endLine = 9
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'evidence line range must be ordered' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
-    $input.evidence[0].endLine = 12
+    $testData.evidence[0].endLine = 12
 
-    $input.evidence[0].summary = ''
-    Write-Json $inputPath $input
-    Assert-CommandFails 'evidence summary must be present' $synthesisScript @(
+    $testData.evidence[0].summary = ''
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'evidence summary must be present' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
-    $input.evidence[0].summary = 'Synthetic evidence.'
+    $testData.evidence[0].summary = 'Synthetic evidence.'
 
-    $savedStride = $input.stride
-    $input.stride = @()
-    Write-Json $inputPath $input
-    Assert-CommandFails 'STRIDE input must not be empty' $synthesisScript @(
+    $savedStride = $testData.stride
+    $testData.stride = @()
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'STRIDE input must not be empty' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
-    $input.stride = $savedStride
+    $testData.stride = $savedStride
 
-    $input.stride[0].S = 'Moderate'
-    Write-Json $inputPath $input
-    Assert-CommandFails 'STRIDE ratings must use supported values' $synthesisScript @(
+    $testData.stride[0].S = 'Moderate'
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'STRIDE ratings must use supported values' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
-    $input.stride[0].S = 'High'
+    $testData.stride[0].S = 'High'
 
-    $input.stride[0].evidenceRefs = @('EV-999')
-    Write-Json $inputPath $input
-    Assert-CommandFails 'STRIDE evidence references must resolve' $synthesisScript @(
+    $testData.stride[0].evidenceRefs = @('EV-999')
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'STRIDE evidence references must resolve' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
-    $input.stride[0].evidenceRefs = @('EV-001')
+    $testData.stride[0].evidenceRefs = @('EV-001')
 
-    $input.stride[0].evidenceRefs = @([int]1)
-    Write-Json $inputPath $input
-    Assert-CommandFails 'STRIDE evidence references must be strings' $synthesisScript @(
+    $testData.stride[0].evidenceRefs = @([int]1)
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'STRIDE evidence references must be strings' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
-    $input.stride[0].evidenceRefs = @('EV-001')
+    $testData.stride[0].evidenceRefs = @('EV-001')
 
-    $input.stride[0].evidenceRefs = @('EV-001|EV-002')
-    Write-Json $inputPath $input
-    Assert-CommandFails 'STRIDE evidence references must be table safe' $synthesisScript @(
+    $testData.stride[0].evidenceRefs = @('EV-001|EV-002')
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'STRIDE evidence references must be table safe' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
-    $input.stride[0].evidenceRefs = @('EV-001')
+    $testData.stride[0].evidenceRefs = @('EV-001')
 
-    $input.stride[0].evidenceRefs = @('EV-001', 'EV-001')
-    Write-Json $inputPath $input
-    Assert-CommandFails 'STRIDE evidence references must not repeat' $synthesisScript @(
+    $testData.stride[0].evidenceRefs = @('EV-001', 'EV-001')
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'STRIDE evidence references must not repeat' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
-    $input.stride[0].evidenceRefs = @('EV-001')
+    $testData.stride[0].evidenceRefs = @('EV-001')
 
-    $input.findings[0].validation.resolution = 'Pending'
-    Write-Json $inputPath $input
-    Assert-CommandFails 'pending adjudication' $synthesisScript @(
+    $testData.findings[0].validation.resolution = 'Pending'
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'pending adjudication' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
-    $input.findings[0].validation.resolution = 'Accepted'
+    $testData.findings[0].validation.resolution = 'Accepted'
 
-    $input.chains[0].edges[0].evidenceRefs = @()
-    Write-Json $inputPath $input
-    Assert-CommandFails 'chain edge without evidence' $synthesisScript @(
+    $testData.chains[0].edges[0].evidenceRefs = @()
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'chain edge without evidence' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
-    $input.chains[0].edges[0].evidenceRefs = @('EV-001')
+    $testData.chains[0].edges[0].evidenceRefs = @('EV-001')
 
-    $input.findings[1].validation.disposition = 'Disputed'
-    $input.findings[1].validation.resolution = 'Removed'
-    $input.findings[1].validation.rationale = 'Synthetic removal.'
-    $input.findings[1].validation.adjustedSeverity = ''
-    $savedThemes = $input.themes
-    $savedChains = $input.chains
-    $input.themes = @()
-    $input.chains = @()
-    Write-Json $inputPath $input
+    $testData.findings[1].validation.disposition = 'Disputed'
+    $testData.findings[1].validation.resolution = 'Removed'
+    $testData.findings[1].validation.rationale = 'Synthetic removal.'
+    $testData.findings[1].validation.adjustedSeverity = ''
+    $savedThemes = $testData.themes
+    $savedChains = $testData.chains
+    $testData.themes = @()
+    $testData.chains = @()
+    Write-Json $inputPath $testData
     & $synthesisScript -InputPath $inputPath -OutputPath $outputPath | Out-Null
     $removedResult = [System.IO.File]::ReadAllText($outputPath) | ConvertFrom-Json
     if ($removedResult.summary.totalFindings -ne 1 -or
@@ -553,22 +553,22 @@ SEC-002
         throw 'Removed adjudication remained active.'
     }
 
-    $input.findings[0].validation.resolution = 'Removed'
-    $input.findings[0].validation.rationale = 'Invalid synthetic combination.'
-    Write-Json $inputPath $input
-    Assert-CommandFails 'confirmed finding cannot be removed' $synthesisScript @(
+    $testData.findings[0].validation.resolution = 'Removed'
+    $testData.findings[0].validation.rationale = 'Invalid synthetic combination.'
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'confirmed finding cannot be removed' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
-    $input.findings[0].validation.resolution = 'Accepted'
-    $input.findings[0].validation.rationale = ''
+    $testData.findings[0].validation.resolution = 'Accepted'
+    $testData.findings[0].validation.rationale = ''
 
-    $input.findings[1].validation.disposition = 'PartiallyConfirmed'
-    $input.findings[1].validation.resolution = 'Adjusted'
-    $input.findings[1].validation.adjustedSeverity = 'Low'
-    $input.findings[1].validation.rationale = 'Synthetic validation adjustment.'
-    $input.themes = $savedThemes
-    $input.chains = $savedChains
-    $input.findings += [ordered]@{
+    $testData.findings[1].validation.disposition = 'PartiallyConfirmed'
+    $testData.findings[1].validation.resolution = 'Adjusted'
+    $testData.findings[1].validation.adjustedSeverity = 'Low'
+    $testData.findings[1].validation.rationale = 'Synthetic validation adjustment.'
+    $testData.themes = $savedThemes
+    $testData.chains = $savedChains
+    $testData.findings += [ordered]@{
         findingId = 'SEC-003'
         title = 'Synthetic disconnected finding'
         severity = 'Medium'
@@ -580,30 +580,30 @@ SEC-002
             resolution = 'Accepted'
         }
     }
-    $input.chains[0].sourceFindingIds = @('SEC-001', 'SEC-002', 'SEC-003')
-    Write-Json $inputPath $input
-    Assert-CommandFails 'disconnected chain source' $synthesisScript @(
+    $testData.chains[0].sourceFindingIds = @('SEC-001', 'SEC-002', 'SEC-003')
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'disconnected chain source' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
 
-    $input.chains[0].sourceFindingIds = @('SEC-001', 'SEC-002')
-    $input.chains[0].edges[0].from = 'SEC-002'
-    $input.chains[0].edges[0].to = 'SEC-001'
-    Write-Json $inputPath $input
-    Assert-CommandFails 'reversed chain edge' $synthesisScript @(
+    $testData.chains[0].sourceFindingIds = @('SEC-001', 'SEC-002')
+    $testData.chains[0].edges[0].from = 'SEC-002'
+    $testData.chains[0].edges[0].to = 'SEC-001'
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'reversed chain edge' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
 
-    $input.chains[0].edges[0].from = 'SEC-001'
-    $input.chains[0].edges[0].to = 'SEC-002'
-    $input.chains[0].edges += [ordered]@{
+    $testData.chains[0].edges[0].from = 'SEC-001'
+    $testData.chains[0].edges[0].to = 'SEC-002'
+    $testData.chains[0].edges += [ordered]@{
         from = 'SEC-001'
         to = 'SEC-002'
         type = 'contributes-to'
         evidenceRefs = @('EV-001')
     }
-    Write-Json $inputPath $input
-    Assert-CommandFails 'duplicate chain edge' $synthesisScript @(
+    Write-Json $inputPath $testData
+    Assert-CommandFailure 'duplicate chain edge' $synthesisScript @(
         '-InputPath', $inputPath,
         '-OutputPath', $outputPath)
 

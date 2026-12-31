@@ -11,6 +11,7 @@ $fixtureRoot = Join-Path ([System.IO.Path]::GetTempPath()) (
 $revision = '0123456789abcdef0123456789abcdef01234567'
 
 function New-Handoff {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Pure in-memory factory or text transformation; does not change external state.')]
     param([string]$Status = 'draft')
 
     $handoff = [ordered]@{
@@ -74,7 +75,7 @@ function Invoke-HandoffTest {
     if ($ExpectedText -and -not $output.Contains($ExpectedText)) {
         throw "$Name expected output containing '$ExpectedText'.`n$output"
     }
-    Write-Host "Passed: $Name"
+    Write-Information -InformationAction Continue "Passed: $Name"
 }
 
 function ConvertTo-HandoffJson($Handoff) {
@@ -113,6 +114,7 @@ function Save-FixtureCommit {
 }
 
 function New-FixtureLink {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private test-fixture helper; unconditional setup or teardown is required for deterministic assertions and cleanup, not a user-facing operation.')]
     param([string]$Link, [string]$Target, [switch]$Directory)
     # Windows creates directory junctions without elevation; file symlinks may need Developer Mode.
     $type = if ($Directory -and $env:OS -eq 'Windows_NT') { 'Junction' } else { 'SymbolicLink' }
@@ -126,6 +128,7 @@ function New-FixtureLink {
 }
 
 function Remove-FixtureLink {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private test-fixture helper; unconditional setup or teardown is required for deterministic assertions and cleanup, not a user-facing operation.')]
     param([string]$Link, [switch]$Directory)
     # Delete only the link so the target is never removed through it.
     if ($Directory) {
@@ -279,7 +282,7 @@ try {
     )
     foreach ($link in $links) {
         if (-not (New-FixtureLink $link.Link $link.Target -Directory:$link.Directory)) {
-            Write-Host "Skipped: $($link.Name) evidence fails (this platform cannot create the link)"
+            Write-Information -InformationAction Continue "Skipped: $($link.Name) evidence fails (this platform cannot create the link)"
             continue
         }
         $handoff = New-Handoff
@@ -366,5 +369,5 @@ finally {
     }
 }
 
-Write-Host 'All data-change handoff tests passed.'
+Write-Information -InformationAction Continue 'All data-change handoff tests passed.'
 exit 0

@@ -96,11 +96,11 @@ foreach ($validationError in $validationErrors) {
 }
 
 if ([string]::IsNullOrWhiteSpace($PreviousDataFile)) {
-    Write-Host ('Business rule data validation: ' +
+    Write-Information -InformationAction Continue ('Business rule data validation: ' +
         "$($validationErrors.Count) error(s). No ledger comparison was requested.")
 }
 else {
-    Write-Host ('Business rule data validation: ' +
+    Write-Information -InformationAction Continue ('Business rule data validation: ' +
         "$($validationErrors.Count) error(s), $($risks.Count) accepted ledger risk(s).")
 }
 if ($validationErrors.Count -gt 0) {

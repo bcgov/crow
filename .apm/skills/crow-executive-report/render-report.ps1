@@ -97,7 +97,7 @@ function Get-RequiredReportText($object, [string]$name) {
     ConvertTo-HtmlText $value
 }
 
-function Get-RequiredReportRows($object, [string]$name) {
+function Get-RequiredReportRow($object, [string]$name) {
     $property = $object.PSObject.Properties[$name]
     $value = $null
     if ($null -ne $property) { $value = $property.Value }
@@ -146,7 +146,7 @@ function ConvertTo-RegexReplacedText([string]$inputText, [string]$pattern, [stri
     [regex]::Replace(
         $inputText,
         $pattern,
-        [System.Text.RegularExpressions.MatchEvaluator] { param($match) $replacement }
+        [System.Text.RegularExpressions.MatchEvaluator] { $replacement }
     )
 }
 
@@ -414,10 +414,10 @@ if ($null -ne $synthesis) {
     if ($synthesis.priority_model -cne 'crow-v1') {
         throw "Unsupported security_synthesis.priority_model '$($synthesis.priority_model)'."
     }
-    $themes = Get-RequiredReportRows $synthesis 'themes'
-    $paths = Get-RequiredReportRows $synthesis 'attack_paths'
-    $priorities = Get-RequiredReportRows $synthesis 'component_priorities'
-    $gaps = Get-RequiredReportRows $synthesis 'assurance_gaps'
+    $themes = Get-RequiredReportRow $synthesis 'themes'
+    $paths = Get-RequiredReportRow $synthesis 'attack_paths'
+    $priorities = Get-RequiredReportRow $synthesis 'component_priorities'
+    $gaps = Get-RequiredReportRow $synthesis 'assurance_gaps'
 
     $synthesisHtml = "<h2>Systemic Security Risk &amp; Assurance</h2>`n"
     $synthesisHtml += "<p class=`"section-note`">Reconciled assessment revision: $revision. Themes and attack paths are not additional findings; unknown conditions remain unverified.</p>`n"
@@ -564,4 +564,4 @@ foreach ($key in $numericScalars.Keys) {
 
 # --- Write output ---
 $html | Set-Content $OutputFile -Encoding UTF8 -NoNewline
-Write-Host "Rendered: $OutputFile" -ForegroundColor Green
+Write-Information -InformationAction Continue "Rendered: $OutputFile"

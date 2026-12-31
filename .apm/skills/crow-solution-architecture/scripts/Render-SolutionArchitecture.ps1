@@ -120,7 +120,7 @@ function Convert-MarkdownFragment {
     $codeLines = [System.Collections.Generic.List[string]]::new()
     $diagramIndex = 0
 
-    function Flush-Paragraph {
+    function Complete-Paragraph {
         if ($paragraph.Count -gt 0) {
             [void]$builder.Append('<p>')
             [void]$builder.Append((Convert-InlineMarkdown ($paragraph -join ' ')))
@@ -141,7 +141,7 @@ function Convert-MarkdownFragment {
         $line = $lines[$index]
 
         if ($line -match '^```(.*)$') {
-            Flush-Paragraph
+            Complete-Paragraph
             Close-List
             if (-not $inCode) {
                 $inCode = $true
@@ -190,7 +190,7 @@ function Convert-MarkdownFragment {
             ($index + 1) -lt $lines.Count -and
             $lines[$index + 1] -match '^\s*\|(?:\s*:?-+:?\s*\|)+\s*$'
         ) {
-            Flush-Paragraph
+            Complete-Paragraph
             Close-List
             $headers = @($line.Trim().Trim('|').Split('|') | ForEach-Object { $_.Trim() })
             $index += 2
@@ -220,14 +220,14 @@ function Convert-MarkdownFragment {
         }
 
         if ($line -match '^###\s+(.+)$') {
-            Flush-Paragraph
+            Complete-Paragraph
             Close-List
             [void]$builder.Append('<h3>')
             [void]$builder.Append((Convert-InlineMarkdown $Matches[1]))
             [void]$builder.AppendLine('</h3>')
         }
         elseif ($line -match '^\s*[-*]\s+(.+)$') {
-            Flush-Paragraph
+            Complete-Paragraph
             if ($listType -ne 'ul') {
                 Close-List
                 $listType = 'ul'
@@ -238,7 +238,7 @@ function Convert-MarkdownFragment {
             [void]$builder.AppendLine('</li>')
         }
         elseif ($line -match '^\s*\d+\.\s+(.+)$') {
-            Flush-Paragraph
+            Complete-Paragraph
             if ($listType -ne 'ol') {
                 Close-List
                 $listType = 'ol'
@@ -249,7 +249,7 @@ function Convert-MarkdownFragment {
             [void]$builder.AppendLine('</li>')
         }
         elseif ([string]::IsNullOrWhiteSpace($line)) {
-            Flush-Paragraph
+            Complete-Paragraph
             Close-List
         }
         elseif ($line -notmatch '^<!--' -and $line -notmatch '-->$') {
@@ -262,7 +262,7 @@ function Convert-MarkdownFragment {
     if ($inCode) {
         throw 'Canonical Markdown contains an unclosed code fence.'
     }
-    Flush-Paragraph
+    Complete-Paragraph
     Close-List
     return $builder.ToString()
 }
@@ -377,17 +377,17 @@ foreach ($label in @('Status', 'Owner', 'Last reviewed')) {
     }
 }
 
-$matches = [regex]::Matches(
+$sectionMatches = [regex]::Matches(
     $markdown,
     '(?ms)^##\s+(\d+\.\s+[^\r\n]+)\r?\n(.*?)(?=^##\s+\d+\.|\z)')
-if ($matches.Count -eq 0) {
+if ($sectionMatches.Count -eq 0) {
     throw 'Canonical Markdown does not contain numbered solution architecture sections.'
 }
 
 $navigation = [System.Text.StringBuilder]::new()
 $sectionsHtml = [System.Text.StringBuilder]::new()
 $jsonSections = [System.Collections.Generic.List[object]]::new()
-foreach ($match in $matches) {
+foreach ($match in $sectionMatches) {
     $heading = $match.Groups[1].Value.Trim()
     $body = $match.Groups[2].Value.Trim()
     $id = ConvertTo-Slug $heading

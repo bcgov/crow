@@ -59,7 +59,7 @@ function Invoke-Generator([string]$Name, [string]$ModelPath, [string[]]$Argument
         $normalizedText = [regex]::Replace($text, '\s+', ' ')
         if ($normalizedStdout.Contains($normalizedText)) { throw "$Name expected stdout without:`n$text`n--- actual ---`n$stdout" }
     }
-    Write-Host "Passed: $Name"
+    Write-Information -InformationAction Continue "Passed: $Name"
     return $stdout
 }
 
@@ -183,7 +183,7 @@ try {
     $outFile = Join-Path $fixtureRoot 'out.sql'
     Invoke-Generator 'out file receives SQL' $quoted @('-Dialect', 'PostgreSql', '-OutFile', $outFile) 0 @() @('COMMENT ON') | Out-Null
     if (-not ([System.IO.File]::ReadAllText($outFile)).Contains('COMMENT ON TABLE "app"."case"')) { throw 'out file did not receive SQL.' }
-    Write-Host 'Passed: out file content'
+    Write-Information -InformationAction Continue 'Passed: out file content'
 
     Push-Location -LiteralPath $fixtureRoot
     try {
@@ -193,7 +193,7 @@ try {
         Pop-Location
     }
     if (-not (Test-Path -LiteralPath (Join-Path $fixtureRoot 'relative.sql') -PathType Leaf)) { throw 'relative out file was not written.' }
-    Write-Host 'Passed: relative out file content'
+    Write-Information -InformationAction Continue 'Passed: relative out file content'
 }
 finally {
     if (Test-Path -LiteralPath $fixtureRoot) {
@@ -201,5 +201,5 @@ finally {
     }
 }
 
-Write-Host 'All data architecture metadata SQL tests passed.'
+Write-Information -InformationAction Continue 'All data architecture metadata SQL tests passed.'
 exit 0

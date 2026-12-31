@@ -12,7 +12,7 @@ function Get-FixtureResult {
     $path = Join-Path $fixtureRoot ([guid]::NewGuid().ToString('N') + '.agent.md')
     $content = "---`r`nname: 'Crow Fixture Agent'`r`n$Frontmatter`r`n---`r`n`r`n# Fixture`r`n"
     [System.IO.File]::WriteAllText($path, $content, $utf8)
-    return Get-AgentHandoffs -Path $path
+    return Get-AgentHandoff -Path $path
 }
 
 function Assert-Case {
@@ -189,7 +189,7 @@ handoffs:
     $path = Join-Path $fixtureRoot 'indented.agent.md'
     $content = "---`r`n  name: 'Crow Fixture Agent'`r`n  handoffs:`r`n    - label: 'Indented'`r`n      agent: 'Crow Code Review Agent'`r`n      prompt: 'p'`r`n      send: true`r`n---`r`n"
     [System.IO.File]::WriteAllText($path, $content, $utf8)
-    $result = Get-AgentHandoffs -Path $path
+    $result = Get-AgentHandoff -Path $path
     Assert-Case 'uniformly indented frontmatter is parsed' {
         $result.Errors.Count -eq 0 -and $result.Handoffs.Count -eq 1 -and $result.Handoffs[0]['send'].Value -eq 'true'
     }

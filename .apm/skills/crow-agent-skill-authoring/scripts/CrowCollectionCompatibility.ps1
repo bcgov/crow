@@ -79,7 +79,7 @@ function Read-CrowCollectionManifest {
     }
 }
 
-function Get-CrowRootPublicationPaths {
+function Get-CrowRootPublicationPath {
     param([Parameter(Mandatory)][string]$Content)
 
     $includes = [regex]::Match($Content, '(?m)^includes:\s*\r?\n(?<body>(?:[ \t]+[^\r\n]*\r?\n?)+)')
@@ -131,7 +131,7 @@ function Read-CrowFullRootPackage {
         if ($dependencyKeys.Count -ne 1 -or $content -cnotmatch '(?m)^dependencies: \{\}\s*$') {
             $errors.Add('Full root package must declare dependencies: {} (no wrapper cycle).')
         }
-        $includes = @(Get-CrowRootPublicationPaths -Content $content)
+        $includes = @(Get-CrowRootPublicationPath -Content $content)
         if ($includes.Count -eq 0 -or [regex]::Matches($content, '(?m)^includes:').Count -ne 1) {
             $errors.Add('Full root package needs one explicit publication allowlist.')
         }
