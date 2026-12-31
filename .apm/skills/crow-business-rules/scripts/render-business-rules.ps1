@@ -92,88 +92,6 @@ function Get-Items {
     return @($Value)
 }
 
-function Resolve-MermaidCli {
-    param([string]$RequestedPath)
-
-    if (-not [string]::IsNullOrWhiteSpace($RequestedPath)) {
-        if (Test-Path -LiteralPath $RequestedPath) {
-            return (Resolve-Path -LiteralPath $RequestedPath).Path
-        }
-        throw ("-MermaidCliPath '$RequestedPath' does not exist. Provide the path to a " +
-            'preinstalled Mermaid CLI (mmdc) executable.')
-    }
-
-    # Only executables are usable here. Get-Command without -CommandType would
-    # resolve npm's Windows shim layout to the PowerShell wrapper mmdc.ps1 and
-    # hide the mmdc.cmd installed beside it, so the CLI is looked up as an
-    # application. On Windows, prefer a PATHEXT extension so the extensionless
-    # shell shim is not selected.
-    $candidates = @(Get-Command 'mmdc' -CommandType Application -ErrorAction SilentlyContinue)
-    if ($candidates.Count -gt 0) {
-        $pathExtensions = @()
-        if (-not [string]::IsNullOrWhiteSpace($env:PATHEXT)) {
-            $pathExtensions = @($env:PATHEXT -split ';' |
-                Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
-                ForEach-Object { $_.Trim().ToLowerInvariant() })
-        }
-        if ($pathExtensions.Count -gt 0) {
-            $preferred = @($candidates | Where-Object {
-                    $pathExtensions -contains [System.IO.Path]::GetExtension($_.Source).ToLowerInvariant()
-                })
-            if ($preferred.Count -gt 0) { $candidates = $preferred }
-        }
-        return $candidates[0].Source
-    }
-
-
-    throw ('Mermaid CLI (mmdc) was not found. Install it once with ' +
-        "'npm install -g @mermaid-js/mermaid-cli', or pass -MermaidCliPath <path to mmdc>. " +
-        'This renderer never invokes npx or downloads packages at run time, so diagrams ' +
-        'cannot be rendered until mmdc is available. No output files were written.')
-}
-
-function Invoke-MermaidCli {
-    param(
-        [Parameter(Mandatory)][string]$CliPath,
-        [Parameter(Mandatory)][string]$InputPath,
-        [Parameter(Mandatory)][string]$OutputPath,
-        [Parameter(Mandatory)][string]$ConfigPath,
-        [Parameter(Mandatory)][string]$SvgId,
-        [Parameter(Mandatory)][string]$DiagramId
-    )
-
-    $arguments = @(
-        '--input', $InputPath,
-        '--output', $OutputPath,
-        '--configFile', $ConfigPath,
-        '--backgroundColor', 'transparent',
-        '--svgId', $SvgId,
-        '--quiet'
-    )
-
-    $previousPreference = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        $output = & $CliPath @arguments 2>&1
-        $exitCode = $LASTEXITCODE
-    }
-    finally {
-        $ErrorActionPreference = $previousPreference
-    }
-
-    if ($null -ne $output) {
-        foreach ($line in @($output)) { Write-Verbose ([string]$line) }
-    }
-    if ($exitCode -ne 0) {
-        throw ("Mermaid rendering failed for diagram '$DiagramId' (exit code $exitCode). " +
-            'No output files were written.')
-    }
-    if (-not (Test-Path -LiteralPath $OutputPath)) {
-        throw ("Mermaid rendering produced no SVG for diagram '$DiagramId'. " +
-            'No output files were written.')
-    }
-}
-
 function Get-CitationLine {
     param([AllowNull()][object]$Citation)
     $line = Get-CrowProperty $Citation 'line'
@@ -331,7 +249,7 @@ try {
     # ---------------------------------------------------------------------
     $renderedDiagrams = @{}
     if ($diagrams.Count -gt 0) {
-        $mermaidCli = Resolve-MermaidCli -RequestedPath $MermaidCliPath
+        $mermaidCli = Resolve-CrowMermaidCli -RequestedPath $MermaidCliPath
         New-Item -ItemType Directory -Path $temporaryRoot -Force | Out-Null
         foreach ($diagram in $diagrams) {
             $diagramId = Get-Text $diagram.id
@@ -343,7 +261,7 @@ try {
                 (Get-Text $diagram.mermaid).Replace("`r`n", "`n"),
                 $encoding)
 
-            Invoke-MermaidCli -CliPath $mermaidCli -InputPath $inputPath -OutputPath $outputPath `
+            Invoke-CrowMermaidCli -CliPath $mermaidCli -InputPath $inputPath -OutputPath $outputPath `
                 -ConfigPath $mermaidConfigPath -SvgId 'graph' -DiagramId $diagramId
 
             $svg = [System.IO.File]::ReadAllText($outputPath)

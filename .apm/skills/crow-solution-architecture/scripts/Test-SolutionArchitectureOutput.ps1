@@ -4,7 +4,9 @@ param(
     [string]$RepoRoot,
 
     [ValidateSet('PreWrite', 'PostWrite')]
-    [string]$Phase = 'PostWrite'
+    [string]$Phase = 'PostWrite',
+
+    [string]$MermaidCliPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -273,13 +275,24 @@ if ($Phase -eq 'PostWrite') {
         if ($html -match '(?is)<(script|link|img)\b[^>]+(?:src|href)=["'']https?://') {
             Add-ValidationError 'Solution architecture HTML must not depend on remote scripts, styles, or images.'
         }
-        if ($html -notmatch '(?is)<figure\s+class=["'']flow-view["''].*?<ol\s+class=["'']flow-list["''].*?<li>') {
-            Add-ValidationError 'Solution architecture HTML requires a semantic architecture flow view.'
+        if ($html -notmatch '(?is)<figure\s+class=["'']flow-view["'']>\s*<svg\b[^>]*\brole="img"[^>]*\baria-labelledby="[^"]+"') {
+            Add-ValidationError 'Solution architecture HTML requires an accessible inline SVG architecture diagram.'
+        }
+        foreach ($figure in [regex]::Matches($html, '(?s)<figure class="flow-view">.*?</figure>')) {
+            $description = [regex]::Match($figure.Value, '(?s)<div id="([^"]+-description)">(.*?)</div>')
+            $descriptionText = [System.Net.WebUtility]::HtmlDecode(
+                ($description.Groups[2].Value -replace '<[^>]+>', '')).Trim()
+            $labelIds = [regex]::Match(
+                $figure.Value, '<svg\b[^>]*\baria-labelledby="([^"]+)"').Groups[1].Value -split '\s+'
+            if ([string]::IsNullOrWhiteSpace($descriptionText) -or
+                $labelIds -notcontains $description.Groups[1].Value) {
+                Add-ValidationError 'Each architecture diagram requires a non-empty, associated text alternative.'
+            }
         }
 
         try {
             & $rendererPath -RepoRoot $root -MarkdownPath $markdownPath `
-                -OutputPath $htmlPath -Check
+                -OutputPath $htmlPath -MermaidCliPath $MermaidCliPath -Check
         }
         catch {
             Add-ValidationError "Unable to verify rendered solution architecture HTML: $($_.Exception.Message)"
@@ -302,7 +315,7 @@ if ($Phase -eq 'PostWrite') {
                 }
             }
             & $rendererPath -RepoRoot $root -MarkdownPath $markdownPath `
-                -OutputPath $htmlPath -JsonOutputPath $jsonPath -Check
+                -OutputPath $htmlPath -JsonOutputPath $jsonPath -MermaidCliPath $MermaidCliPath -Check
         }
         catch {
             Add-ValidationError "Optional solution architecture JSON is invalid: $($_.Exception.Message)"

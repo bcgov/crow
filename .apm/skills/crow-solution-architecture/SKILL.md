@@ -88,8 +88,20 @@ prerequisites: hosting-worksheet entries alone are not deployment approval.
    `scripts/Render-SolutionArchitecture.ps1 -RepoRoot <repository-root>
    -MarkdownPath <repository-root>/docs/solution-architecture.md -OutputPath
    <repository-root>/docs/solution-architecture.html` to create the HTML review.
-   The deterministic renderer HTML-encodes source content and records the
-   Markdown SHA-256.
+   The renderer HTML-encodes source content and records the Markdown SHA-256.
+   It pre-renders Mermaid blocks to accessible inline SVG using the same
+   [strict configuration](../crow-business-rules/assets/mermaid-config.json)
+   and [validation helpers](../crow-business-rules/scripts/CrowBusinessRules.psm1)
+   as the business-rules renderer, with unique per-diagram identifiers and
+   expandable source and text alternatives. Give each diagram a meaningful
+   Mermaid `accDescr` (single-line or block form); existing arrow-based diagrams
+   without one retain their readable edge list. Diagrams without supported
+   flow arrows require `accDescr`. Follow the
+   [Mermaid source restrictions](../crow-business-rules/modules/diagramming.md).
+   A preinstalled Mermaid CLI (`mmdc`) must be on `PATH`,
+   or pass `-MermaidCliPath <path to mmdc>` to the renderer and validator.
+   Neither command downloads packages. Missing tools, invalid diagrams, or
+   unsafe SVG stop rendering before HTML or optional JSON is replaced.
 8. Use native HTML features, responsive cards and tables, `<details>` sections,
    and accessible inline SVG where they clarify UX examples, workflows, data
    flows, implementation choices, risks, or decision status. Do not depend on
@@ -98,7 +110,9 @@ prerequisites: hosting-worksheet entries alone are not deployment approval.
    only when structured data is needed for a chart, filter, or implementation
    hand-off. Treat it as derived data and do not make the HTML depend on
    fetching it at runtime.
-10. Run the validator in `PostWrite`, then summarize the chosen architecture,
+10. Run the validator in `PostWrite` with the same Mermaid CLI installation
+    used to render the HTML (including any `-MermaidCliPath` override); its
+    deterministic check re-renders the diagrams. Then summarize the chosen architecture,
    departures from defaults, open
    decisions, evidence limitations, and validation result.
 11. Compare the final repository change list with the initial list. Stop rather

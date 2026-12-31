@@ -1186,6 +1186,86 @@ function ConvertTo-CrowMarkdownCell {
     return ConvertTo-CrowMarkdownText $text
 }
 
+function Resolve-CrowMermaidCli {
+    [CmdletBinding()]
+    param([string]$RequestedPath)
+
+    if (-not [string]::IsNullOrWhiteSpace($RequestedPath)) {
+        if (Test-Path -LiteralPath $RequestedPath -PathType Leaf) {
+            return (Resolve-Path -LiteralPath $RequestedPath).Path
+        }
+        throw ("-MermaidCliPath '$RequestedPath' does not exist. Provide the path to a " +
+            'preinstalled Mermaid CLI (mmdc) executable.')
+    }
+
+    # npm installs a PowerShell shim beside the executable; discover applications
+    # and prefer a PATHEXT extension rather than the extensionless shell shim.
+    $candidates = @(Get-Command 'mmdc' -CommandType Application -ErrorAction SilentlyContinue)
+    if ($candidates.Count -gt 0) {
+        $pathExtensions = @()
+        if (-not [string]::IsNullOrWhiteSpace($env:PATHEXT)) {
+            $pathExtensions = @($env:PATHEXT -split ';' |
+                Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+                ForEach-Object { $_.Trim().ToLowerInvariant() })
+        }
+        if ($pathExtensions.Count -gt 0) {
+            $preferred = @($candidates | Where-Object {
+                    $pathExtensions -contains [System.IO.Path]::GetExtension($_.Source).ToLowerInvariant()
+                })
+            if ($preferred.Count -gt 0) { $candidates = $preferred }
+        }
+        return $candidates[0].Source
+    }
+
+    throw ('Mermaid CLI (mmdc) was not found. Install it once with ' +
+        "'npm install -g @mermaid-js/mermaid-cli', or pass -MermaidCliPath <path to mmdc>. " +
+        'This renderer never invokes npx or downloads packages at run time, so diagrams ' +
+        'cannot be rendered until mmdc is available. No output files were written.')
+}
+
+function Invoke-CrowMermaidCli {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$CliPath,
+        [Parameter(Mandatory)][string]$InputPath,
+        [Parameter(Mandatory)][string]$OutputPath,
+        [Parameter(Mandatory)][string]$ConfigPath,
+        [Parameter(Mandatory)][string]$SvgId,
+        [Parameter(Mandatory)][string]$DiagramId
+    )
+
+    $arguments = @(
+        '--input', $InputPath,
+        '--output', $OutputPath,
+        '--configFile', $ConfigPath,
+        '--backgroundColor', 'transparent',
+        '--svgId', $SvgId,
+        '--quiet'
+    )
+
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & $CliPath @arguments 2>&1
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousPreference
+    }
+
+    if ($null -ne $output) {
+        foreach ($line in @($output)) { Write-Verbose ([string]$line) }
+    }
+    if ($exitCode -ne 0) {
+        throw ("Mermaid rendering failed for diagram '$DiagramId' (exit code $exitCode). " +
+            'No output files were written.')
+    }
+    if (-not (Test-Path -LiteralPath $OutputPath -PathType Leaf)) {
+        throw ("Mermaid rendering produced no SVG for diagram '$DiagramId'. " +
+            'No output files were written.')
+    }
+}
+
 function ConvertTo-CrowPrefixedSvg {
     <#
     .SYNOPSIS
@@ -1716,6 +1796,8 @@ Export-ModuleMember -Function @(
     'Test-CrowRenderedSvg',
     'Test-CrowSelfContainedHtml',
     'Test-CrowRenderedMarkdown',
+    'Resolve-CrowMermaidCli',
+    'Invoke-CrowMermaidCli',
     'Expand-CrowTemplate',
     'ConvertTo-CrowHtmlText',
     'ConvertTo-CrowMarkdownText',

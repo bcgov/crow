@@ -120,8 +120,10 @@ revisit.
   markup.
 - Use HTML to improve review, not to introduce new decisions. Present the
   executive summary as status cards; use semantic tables for comparisons;
-  use `<details>` for supporting rationale; and use accessible inline SVG or
-  equivalent semantic HTML for context, workflow, and data-flow views.
+  use `<details>` for supporting rationale; and pre-render canonical Mermaid
+  blocks to accessible inline SVG for context, workflow, and data-flow views.
+  The renderer requires a preinstalled Mermaid CLI and uses the business-rules
+  renderer's strict configuration, source/SVG checks, and identifier prefixes.
 - Include textual alternatives for every visual flow. Do not encode meaning by
   colour alone.
 - Keep the HTML self-contained and printable. JavaScript is optional and must

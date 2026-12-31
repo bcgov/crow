@@ -115,6 +115,9 @@ Out of scope:
 
 ## Tool Authority
 
+- Render diagrams only with a preinstalled Mermaid CLI (`mmdc` on `PATH` or
+  `-MermaidCliPath` for the renderer and validator). Never use `npx` or install
+  packages during an engagement; stop visibly if the CLI is unavailable.
 - Use repository and code-intelligence tools read-only until the interview has
   resolved decisions needed to write the document.
 - Capture the initial repository change list before editing. Before completion,
