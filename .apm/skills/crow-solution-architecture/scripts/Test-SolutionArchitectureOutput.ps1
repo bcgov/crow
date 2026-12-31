@@ -190,7 +190,11 @@ if ($Phase -eq 'PostWrite') {
         if ($content -match '<!--') {
             Add-ValidationError 'Solution architecture document contains unresolved template instructions.'
         }
-        if ($content -notmatch '(?ms)```mermaid\s+(graph|flowchart|sequenceDiagram)\b.+?```') {
+        $populatedDiagrams = @(
+            [regex]::Matches($content, '(?ims)^```[ \t]*mermaid[ \t]*\r?\n(.*?)^```[^\r\n]*\r?$') |
+                Where-Object { -not [string]::IsNullOrWhiteSpace($_.Groups[1].Value) }
+        )
+        if ($populatedDiagrams.Count -eq 0) {
             Add-ValidationError 'Solution architecture document requires a populated Mermaid diagram.'
         }
         $requiredTableSections = @(

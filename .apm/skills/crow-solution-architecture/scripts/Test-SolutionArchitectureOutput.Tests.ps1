@@ -16,7 +16,8 @@ function Invoke-ValidatorTest {
         [string]$Name,
         [string]$Root,
         [string]$Phase,
-        [bool]$ShouldPass
+        [bool]$ShouldPass,
+        [string]$ExpectedMessage
     )
 
     $previousPreference = $ErrorActionPreference
@@ -34,6 +35,9 @@ function Invoke-ValidatorTest {
     }
     if ($passed -ne $ShouldPass) {
         throw "$Name expected pass=$ShouldPass but pass=$passed.`n$($result -join [Environment]::NewLine)"
+    }
+    if ($ExpectedMessage -and -not ($result -join [Environment]::NewLine).Contains($ExpectedMessage)) {
+        throw "$Name did not report '$ExpectedMessage'.`n$($result -join [Environment]::NewLine)"
     }
     Write-Host "Passed: $Name"
 }
@@ -241,6 +245,25 @@ exit 0
         throw 'Renderer did not preserve SVG references or the encoded Mermaid source.'
     }
     Write-Host 'Passed: renderer output is safe, rich, and newline-stable'
+
+    $classOnlyDocument = [regex]::Replace(
+        $validDocument,
+        '(?ms)^```mermaid\r?\n(?:flowchart|sequenceDiagram)\b.*?^```[ \t]*\r?\n',
+        '')
+    [System.IO.File]::WriteAllText($markdownPath, $classOnlyDocument, $utf8)
+    & $rendererPath -RepoRoot $fixtureRoot -MarkdownPath $markdownPath `
+        -OutputPath $htmlPath
+    Invoke-ValidatorTest 'standalone described class diagram accepted' $fixtureRoot 'PostWrite' $true
+
+    $emptyDiagramsDocument = [regex]::Replace(
+        $validDocument,
+        '(?ms)(^```mermaid[ \t]*\r?\n).*?(^```[ \t]*\r?$)',
+        ('$1' + "`n" + '$2'))
+    [System.IO.File]::WriteAllText($markdownPath, $emptyDiagramsDocument, $utf8)
+    Invoke-ValidatorTest 'empty Mermaid diagrams rejected' $fixtureRoot 'PostWrite' $false `
+        -ExpectedMessage 'Solution architecture document requires a populated Mermaid diagram.'
+    [System.IO.File]::WriteAllText($markdownPath, $validDocument, $utf8)
+    [System.IO.File]::WriteAllText($htmlPath, $renderedHtml, $utf8)
 
     $jsonPath = Join-Path $docsPath 'solution-architecture-data.json'
     [System.IO.File]::WriteAllText($jsonPath, '{"sentinel":true}', $utf8)
