@@ -72,6 +72,9 @@ filesystem and only `/tmp` writes. There is no fixed UID/GID/fsGroup, RBAC grant
 database, storage claim or application-startup migration. The dedicated
 application ServiceAccount and pod disable token automount. `existingSecret`
 and `imagePullSecrets` name preexisting objects; this chart creates no secrets.
+Secret references must be lowercase DNS subdomains with valid, nonempty
+dot-separated labels. Numeric/boolean-like names remain strings; offline
+verification accepts Helm's quoted pull-secret names.
 Route is off by default. Enabling it requires an explicitly confirmed hostname
 and review of edge TLS/router certificate policy; no target routing is inferred.
 
@@ -231,7 +234,8 @@ The operator must validate actual cluster/controller versions and policies.
 
 ## Sources and maintenance limits
 
-Public sources accessed **2026-12-30**; review after **2027-01-30** or earlier on
+Public sources accessed **2026-12-30 through 2026-12-31**; review after
+**2027-01-30** or earlier on
 source/tool/controller changes. Crow maintainers own fixtures, helper and tests;
 consumer CI/release/platform/data owners own target evidence and activation.
 Helm 4.3.3 is the reviewed stable acquisition pin, separate from installed-CLI
@@ -250,6 +254,7 @@ no target Helm/OKD-version, SCC or Silver/Gold/Emerald equivalence is asserted.
   [reviewed stable release](https://github.com/helm/helm/releases/tag/v4.3.3)
 - [Argo Application and Helm inputs](https://argo-cd.readthedocs.io/en/stable/user-guide/application-specification/)
 - [Kubernetes images](https://kubernetes.io/docs/concepts/containers/images/),
+  [DNS subdomain names](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#dns-subdomain-names),
   [probes](https://kubernetes.io/docs/concepts/workloads/pods/probes/) and
   [restricted security](https://kubernetes.io/docs/concepts/security/pod-security-standards/)
 - [OKD 4.19 image guidance](https://docs.okd.io/4.19/openshift_images/create-images.html)

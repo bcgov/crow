@@ -259,6 +259,18 @@ test('provided environment settings reuse chart constraints while omissions inhe
   unsupported.properties.replicaCount = { $ref: '#/unsupported/example' };
   assert.throws(() => validateEnvironment(JSON.stringify({ ...baseValues, replicaCount: 2 }), unsupported), /unsupported/);
 });
+test('Secret references validate each DNS subdomain label and retain string-valued names', () => {
+  const validate = overrides => validateEnvironment(JSON.stringify({ ...JSON.parse(current()), ...overrides }), schema);
+  for (const name of ['a', '123', 'true', 'a.b', 'a-b.c-d']) {
+    const overrides = { existingSecret: name, imagePullSecrets: [{ name }] };
+    assert.deepEqual(validate(overrides), { ...JSON.parse(current()), ...overrides });
+  }
+  for (const name of ['foo..bar', 'foo.-bar', 'foo-.bar', '.foo', 'foo.', 'foo._bar']) {
+    for (const overrides of [{ existingSecret: name }, { imagePullSecrets: [{ name }] }]) {
+      assert.throws(() => validate(overrides), /malformed/, JSON.stringify(overrides));
+    }
+  }
+});
 test('tier and dynamic pod label overrides check supplied data without guessing classification', () => {
   const validate = overrides => validateEnvironment(JSON.stringify({ ...JSON.parse(current()), ...overrides }), schema);
   const prefix253 = ['a'.repeat(63), 'b'.repeat(63), 'c'.repeat(63), 'd'.repeat(61)].join('.');

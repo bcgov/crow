@@ -91,8 +91,11 @@ function Assert-EnvironmentRender {
     if ($Value.existingSecret) {
         Assert-Match $Rendered ('secretRef:\s+name: "' + [regex]::Escape($Value.existingSecret) + '"') 'Environment secret reference not consumed.'
     }
+    $pullSecretBlock = [regex]::Match($Rendered,
+        '(?m)^      imagePullSecrets:\r?\n((?:        - name: [^\r\n]+\r?\n)+)').Groups[1].Value
     foreach ($secret in $Value.imagePullSecrets) {
-        Assert-Match $Rendered ('(?s)imagePullSecrets:.*?name: ' + [regex]::Escape($secret.name)) 'Environment image-pull secret reference not consumed.'
+        $pattern = '(?m)^        - name: ("{0}"|''{0}''|{0})\r?$' -f [regex]::Escape($secret.name)
+        Assert-Match $pullSecretBlock $pattern 'Environment image-pull secret reference not consumed.'
     }
     foreach ($allocation in @('requests', 'limits')) {
         if ($null -eq $Value.resources.$allocation) { continue }
@@ -362,6 +365,33 @@ try {
     $null = Assert-ValueParity @{ targetTier = 'silver'; route = @{ enabled = $true } } -HelmReject -FailurePattern 'host'
     $null = Assert-ValueParity @{ targetTier = 'silver'; resources = @{ requests = @{ cpu = '200m' } } }
     $null = Assert-ValueParity @{ targetTier = 'silver'; imagePullSecrets = @(@{}) } -HelmReject -FailurePattern 'name'
+    foreach ($name in @('123', 'true', 'synthetic-pull-reference', 'synthetic.secret')) {
+        $secretValues = @{
+            targetTier = 'silver'
+            existingSecret = $name
+            imagePullSecrets = @(@{ name = $name })
+        }
+        $secretRender = Assert-ValueParity $secretValues
+        $expectedSecrets = $secretValues | ConvertTo-Json -Depth 4 | ConvertFrom-Json
+        Assert-EnvironmentRender $secretRender $expectedSecrets
+        if ($name -in @('123', 'true')) {
+            Assert-Match $secretRender ('- name: "' + $name + '"') 'Helm must quote numeric/boolean-like pull-secret names.'
+        }
+        if ($name -eq 'true') {
+            Assert-EnvironmentRender ($secretRender.Replace('- name: "true"', "- name: 'true'")) $expectedSecrets
+        }
+    }
+    $expectedPull = [pscustomobject]@{ imagePullSecrets = @([pscustomobject]@{ name = 'synthetic-pull-reference' }) }
+    foreach ($wrongRender in @(
+        "      imagePullSecrets:`n        - name: synthetic-pull-reference-extra`n",
+        "      imagePullSecrets:`n        - name: other`n      containers:`n        - name: synthetic-pull-reference`n"
+    )) {
+        Assert-Rejected { Assert-EnvironmentRender $wrongRender $expectedPull } 'Environment image-pull secret reference not consumed.'
+    }
+    foreach ($invalidSecret in @('foo..bar', 'foo.-bar', 'foo-.bar')) {
+        $null = Assert-ValueParity @{ targetTier = 'silver'; existingSecret = $invalidSecret } -HelperReject -HelmReject -FailurePattern 'existingSecret'
+        $null = Assert-ValueParity @{ targetTier = 'silver'; imagePullSecrets = @(@{ name = $invalidSecret }) } -HelperReject -HelmReject -FailurePattern 'name'
+    }
     $bareThen = New-ConfirmedChart -Name 'bare-then' -Tier 'silver'
     $bareSchemaPath = Join-Path $bareThen 'values.schema.json'
     $bareSchema = [IO.File]::ReadAllText($bareSchemaPath) | ConvertFrom-Json
